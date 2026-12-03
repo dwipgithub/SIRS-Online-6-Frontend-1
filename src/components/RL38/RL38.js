@@ -10,11 +10,12 @@ import drape from "../Shared/PageDrape.module.css";
 import style from "../Shared/TabRL.module.css";
 import RL38Manual from "./Manual/RL38Manual";
 import TabSatuSehat from "./SATUSEHAT/TabSatuSehatRL38";
+import { bisaPilihBanyakRS } from "../../utils/peran";
 
 const JUDUL = "RL 3.8 Laboratorium";
 
-// Tab SIRS | SATUSEHAT. Tab SATUSEHAT hanya muncul untuk user rumah sakit
-// (jenisUserId 4) yang status SATUSEHAT-nya aktif.
+// Tab SIRS | SATUSEHAT. Tab SATUSEHAT muncul untuk RS yang status SATUSEHAT-nya
+// aktif, serta untuk Dinkes Provinsi, Dinkes Kab/Kota & Kemenkes (baca saja).
 const RL38 = () => {
   const [activeTab, setActiveTab] = useState("tab1");
   const { CSRFToken } = useCSRFTokenContext();
@@ -58,7 +59,7 @@ const RL38 = () => {
                 SIRS
               </button>
             </li>
-            {user.jenisUserId === 4 && statusSatset === 1 && (
+            {((user.jenisUserId === 4 && statusSatset === 1) || bisaPilihBanyakRS(user)) && (
               <li className="nav-item">
                 <button
                   className={`nav-link ${activeTab === "tab2" ? "active" : ""}`}
@@ -80,7 +81,7 @@ const RL38 = () => {
         </div>
         <div className={`tab-pane fade ${activeTab === "tab2" ? "show active" : ""}`}>
           <div className={style.card}>
-            {activeTab === "tab2" && <TabSatuSehat />}
+            {activeTab === "tab2" && <TabSatuSehat user={user} />}
           </div>
         </div>
       </div>

@@ -1,895 +1,894 @@
-// Tab SATUSEHAT RL51: endpoint & kolom khusus RL51. Dipanggil dari ../RL51.js
-import React, { useState, useEffect, useRef } from "react";
-import { useCSRFTokenContext } from "../../Context/CSRFTokenContext";
+// Tab SATUSEHAT RL 5.1 Morbiditas Pasien Rawat Jalan. Dipanggil dari ../RL51.js.
+// Sama dengan RL 4.1 (../../RL41/SATUSEHAT/TabSatuSehatRL41.js), beda kolom:
+//   kasus baru per golongan umur (L/P) + jumlah kunjungan pasien (L/P).
+// Data per bulan bisa ribuan kode ICD, sehingga berbeda dari RL lain:
+//   - Data tersimpan & pratinjau diambil PER HALAMAN dari server (50 ICD), dengan
+//     pencarian kode/nama diagnosis; urut dari jumlah kasus baru terbanyak.
+//   - Pratinjau disimpan sebagai draft di server; Simpan cukup mengirim ID draft.
+//   - Rincian 25 golongan umur (L/P) selalu ditampilkan, seperti formulir.
+//   - RS: data sendiri (Filter, Tarik, Simpan/Batal).
+//     Dinkes/Kemenkes: REKAP WILAYAH per kode ICD (jumlah semua RS terpilih), baca saja.
+// Backend: controllers/RLLimaTitikSatuSatuSehatController.js
+import React, { useEffect, useRef, useState } from "react";
 import axios from "axios";
-import jwt_decode from "jwt-decode";
-import { useNavigate } from "react-router-dom";
-
-import tv from "./TabSatuSehatRL51.module.css";
-import { HiSaveAs } from "react-icons/hi";
-import { ToastContainer, toast } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
-import "react-confirm-alert/src/react-confirm-alert.css";
-import Modal from "react-bootstrap/Modal";
-import Spinner from "react-bootstrap/Spinner";
-import { getDataSatusehat } from "../../../api/rlLimasatuSatusehat.js";
-import { FaSync } from "react-icons/fa";
+import {
+  ArrowClockwise,
+  CloudDownload,
+  Database,
+  ExclamationTriangle,
+  ExclamationCircle,
+  CheckCircle,
+  Save,
+  XLg,
+} from "react-bootstrap-icons";
+import tabel from "../../RL32/Manual/RL32Manual.module.css";
+import bilah from "../../RL32/SATUSEHAT/TabSatuSehatRL32.module.css";
+import gaya from "../../Shared/SatuSehat/TabSatuSehatRL.module.css";
+import gaya41 from "../../RL41/SATUSEHAT/TabSatuSehatRL41.module.css";
+import FilterRLModal, { NAMA_BULAN } from "../../Shared/FilterRLModal";
 import FilterSummary from "../../Shared/FilterSummary";
+import useWilayahRS from "../../Shared/useWilayahRS";
+import { useCSRFTokenContext } from "../../Context/CSRFTokenContext";
+import { bisaPilihBanyakRS } from "../../../utils/peran";
 
-export default function TabSatuSehatRL51() {
-  const [bulan, setBulan] = useState("01");
-  const [tahun, setTahun] = useState(String(new Date().getFullYear()));
-  const [daftarBulan, setDaftarBulan] = useState([]);
-  const [filterLabel, setFilterLabel] = useState([]);
-  const [rumahSakit, setRumahSakit] = useState("");
-  const [daftarRumahSakit, setDaftarRumahSakit] = useState([]);
-  const [daftarProvinsi, setDaftarProvinsi] = useState([]);
-  const [daftarKabKota, setDaftarKabKota] = useState([]);
-  const [dataRL, setDataRL] = useState([]);
-  const [token, setToken] = useState("");
-  const [expire, setExpire] = useState("");
-  const [show, setShow] = useState(false);
-  const [user, setUser] = useState({});
-  const navigate = useNavigate();
-  const tableRef = useRef(null);
+const URL_API = "/apisirs6v2/rllimatitiksatusatusehat";
+const PER_HALAMAN = 50;
+const MAKS_PILIH_RS = 100;
+
+// 25 golongan umur [kolom, label] — nama kolom mengikuti formulir SIRS RL 5.1 (sama dengan backend)
+const UMUR = [
+  ["golongan_umur_kurang_1_jam", "< 1 Jam"],
+  ["golongan_umur_1_23_jam", "1 - 23 Jam"],
+  ["golongan_umur_1_7_hari", "1 - 7 Hari"],
+  ["golongan_umur_8_28_hari", "8 - 28 Hari"],
+  ["golongan_umur_29_hari_kurang_3_bulan", "29 Hari - <3 Bulan"],
+  ["golongan_umur_3_kurang_6_bulan", "3 - <6 Bulan"],
+  ["golongan_umur_6_11_bulan", "6 - 11 Bulan"],
+  ["golongan_umur_1_4_tahun", "1 - 4 Tahun"],
+  ["golongan_umur_5_9_tahun", "5 - 9 Tahun"],
+  ["golongan_umur_10_14_tahun", "10 - 14 Tahun"],
+  ["golongan_umur_15_19_tahun", "15 - 19 Tahun"],
+  ["golongan_umur_20_24_tahun", "20 - 24 Tahun"],
+  ["golongan_umur_25_29_tahun", "25 - 29 Tahun"],
+  ["golongan_umur_30_34_tahun", "30 - 34 Tahun"],
+  ["golongan_umur_35_39_tahun", "35 - 39 Tahun"],
+  ["golongan_umur_40_44_tahun", "40 - 44 Tahun"],
+  ["golongan_umur_45_49_tahun", "45 - 49 Tahun"],
+  ["golongan_umur_50_54_tahun", "50 - 54 Tahun"],
+  ["golongan_umur_55_59_tahun", "55 - 59 Tahun"],
+  ["golongan_umur_60_64_tahun", "60 - 64 Tahun"],
+  ["golongan_umur_65_69_tahun", "65 - 69 Tahun"],
+  ["golongan_umur_70_74_tahun", "70 - 74 Tahun"],
+  ["golongan_umur_75_79_tahun", "75 - 79 Tahun"],
+  ["golongan_umur_80_84_tahun", "80 - 84 Tahun"],
+  ["golongan_umur_lebih_sama_85_tahun", "≥ 85 Tahun"],
+];
+const KOLOM_RINGKAS = [
+  "jumlah_kunjungan_pasien_laki_laki",
+  "jumlah_kunjungan_pasien_perempuan",
+];
+const KOLOM_UMUR = UMUR.flatMap(([kolom]) => [
+  `${kolom}_laki_laki`,
+  `${kolom}_perempuan`,
+]);
+
+const angka = (v) => parseInt(v, 10) || 0;
+const fmt = (v) => angka(v).toLocaleString("id-ID");
+const formatWaktu = (v) => {
+  const d = new Date(String(v || "").replace(" ", "T"));
+  return isNaN(d)
+    ? ""
+    : d.toLocaleString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+};
+const pesanDari = (e, c) =>
+  (e && e.response && e.response.data && e.response.data.message) || c;
+const tombolFilter = {
+  fontSize: "18px",
+  backgroundColor: "#779D9E",
+  color: "#FFFFFF",
+};
+const awalBulan = () =>
+  new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1);
+
+// ---------- Tabel bersama ----------
+const TabelRL51 = ({
+  rows,
+  total,
+  nomorAwal,
+  denganRS,
+  pratinjau,
+  memuat,
+  pesanKosong,
+}) => {
+  // urutan kolom seperti formulir: kasus baru per golongan umur, lalu jumlah kunjungan pasien
+  const kolom = [...KOLOM_UMUR, ...KOLOM_RINGKAS];
+  return (
+    <>
+      <p className={gaya41.keterangan}>
+        Angka per golongan umur = <strong>kasus baru</strong>; kolom terakhir =
+        seluruh <strong>kunjungan</strong> pasien (kasus baru dan lama).
+      </p>
+      <div
+        className={`${tabel["table-container"]} ${memuat ? tabel.memuat : ""}`}
+        aria-busy={memuat}
+      >
+        <table
+          className={`${tabel.table} ${gaya.tabel} ${gaya41.tabelKelompok}`}
+        >
+          <thead className={tabel.thead}>
+            <tr>
+              <th className={`${gaya.kiri} ${gaya.no}`} rowSpan={3}>
+                No.
+              </th>
+              <th
+                className={`${gaya.kiri} ${gaya.jenis}`}
+                rowSpan={3}
+                style={{ width: "26%" }}
+              >
+                Kode ICD &amp; Diagnosis
+              </th>
+              {denganRS && <th rowSpan={3}>Jumlah RS</th>}
+              {/* judul kelompok seperti formulir: Jumlah Kasus Baru Menurut Golongan Umur, lalu Jumlah Kunjungan Pasien */}
+              <th colSpan={UMUR.length * 2} className={gaya41.judulKelompok}>
+                <span>Jumlah Kasus Baru Menurut Golongan Umur</span>
+              </th>
+              <th colSpan={2} rowSpan={2}>
+                Jumlah Kunjungan Pasien
+              </th>
+            </tr>
+            <tr className={gaya41.barisUmur}>
+              {UMUR.map(([a, label]) => (
+                <th key={a} colSpan={2}>
+                  {label}
+                </th>
+              ))}
+            </tr>
+            <tr className={tabel["subheader-row"]}>
+              {UMUR.map(([a]) => (
+                <React.Fragment key={a}>
+                  <th>L</th>
+                  <th>P</th>
+                </React.Fragment>
+              ))}
+              <th>L</th>
+              <th>P</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!memuat && rows.length === 0 && (
+              <tr>
+                <td
+                  colSpan={2 + (denganRS ? 1 : 0) + kolom.length}
+                  className={tabel.kosong}
+                >
+                  {pesanKosong}
+                </td>
+              </tr>
+            )}
+            {rows.map((r, i) => {
+              const baru = pratinjau && r.status === "baru";
+              const lama = (pratinjau && r.lama) || {};
+              return (
+                <tr
+                  key={`${r.kode_icd}-${i}`}
+                  className={baru ? bilah.barisBaru : undefined}
+                >
+                  <td className={`${gaya.kiri} ${gaya.no} ${tabel.angka}`}>
+                    {nomorAwal + i + 1}
+                  </td>
+                  <td className={`${gaya.kiri} ${gaya.jenis}`}>
+                    <span className={gaya41.kode}>{r.kode_icd}</span>{" "}
+                    {r.diagnosis || (
+                      <span className={bilah.tanpaNama}>Tanpa nama</span>
+                    )}
+                    {baru && <span className={bilah.labelBaru}>baru</span>}
+                  </td>
+                  {denganRS && (
+                    <td className={tabel.angka}>{fmt(r.jumlah_rs)}</td>
+                  )}
+                  {kolom.map((k) => {
+                    const berubah = Object.prototype.hasOwnProperty.call(
+                      lama,
+                      k
+                    );
+                    return (
+                      <td
+                        key={k}
+                        className={`${tabel.angka} ${berubah ? bilah.selBerubah : ""}`}
+                        title={
+                          berubah
+                            ? `Tersimpan: ${fmt(lama[k])} → SATUSEHAT: ${fmt(r[k])}`
+                            : undefined
+                        }
+                      >
+                        {berubah && (
+                          <span className={bilah.nilaiLama}>
+                            {fmt(lama[k])}
+                          </span>
+                        )}
+                        {fmt(r[k])}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+            {rows.length > 0 && total && (
+              <tr className={tabel["total-row"]}>
+                <td className={`${gaya.kiri} ${gaya.no}`}></td>
+                <td className={`${gaya.kiri} ${gaya.jenis}`}>
+                  Total (semua halaman)
+                </td>
+                {denganRS && <td></td>}
+                {kolom.map((k) => (
+                  <td key={k} className={tabel.angka}>
+                    {fmt(total[k])}
+                  </td>
+                ))}
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+};
+
+const Halaman = ({ pagination, memuat, ke }) =>
+  pagination && pagination.totalHalaman > 1 ? (
+    <nav className={tabel.pagination} aria-label="Halaman kode ICD">
+      <span className={tabel["pagination-info"]}>
+        {fmt((pagination.page - 1) * pagination.limit + 1)}–
+        {fmt(
+          Math.min(pagination.page * pagination.limit, pagination.totalBaris)
+        )}{" "}
+        dari {fmt(pagination.totalBaris)} kode ICD
+      </span>
+      <div className={tabel["pagination-tombol"]}>
+        <button
+          type="button"
+          className="btn"
+          disabled={pagination.page <= 1 || memuat}
+          onClick={() => ke(pagination.page - 1)}
+        >
+          ‹ Sebelumnya
+        </button>
+        <span className={tabel["pagination-halaman"]}>
+          Halaman {pagination.page} / {pagination.totalHalaman}
+        </span>
+        <button
+          type="button"
+          className="btn"
+          disabled={pagination.page >= pagination.totalHalaman || memuat}
+          onClick={() => ke(pagination.page + 1)}
+        >
+          Berikutnya ›
+        </button>
+      </div>
+    </nav>
+  ) : null;
+
+// Kotak pencarian dengan jeda ketik (tidak memanggil server tiap huruf)
+const useCariTertunda = (onCari) => {
+  const [cari, setCari] = useState("");
+  const jeda = useRef(null);
+  const ubah = (v) => {
+    setCari(v);
+    clearTimeout(jeda.current);
+    jeda.current = setTimeout(() => onCari(v), 400);
+  };
+  useEffect(() => () => clearTimeout(jeda.current), []);
+  return [cari, ubah, setCari];
+};
+
+// =====================================================================
+// Tampilan akun RS
+// =====================================================================
+const TampilanRS = ({ user }) => {
   const { CSRFToken } = useCSRFTokenContext();
-  const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(1);
-  const [limit] = useState(20); // default limit, bisa kamu sesuaikan
-  const [totalPages, setTotalPages] = useState(1);
-  const [masterUmur, setMasterUmur] = React.useState([]);
-  const [sudahFilter, setSudahFilter] = useState(false);
+  const [show, setShow] = useState(false);
+  const [rumahSakit, setRumahSakit] = useState(null);
+  const [periode, setPeriode] = useState(null); // { bulan, tahun }
+  const [tersimpan, setTersimpan] = useState(null); // respons GET
+  const [pratinjau, setPratinjau] = useState(null); // { draft, ringkasan, total, diambil, ... }
+  const [halamanPratinjau, setHalamanPratinjau] = useState(null); // { rows, pagination }
+  const [hanyaBerubah, setHanyaBerubah] = useState(false);
+  const [proses, setProses] = useState("");
+  const [pesan, setPesan] = useState(null);
+  const wilayah = useWilayahRS({ user, api: axios, token: "", aktif: false });
+  const awal = awalBulan();
+  const permintaan = useRef(null);
+
+  const token = async () =>
+    (
+      await axios.get("/apisirs6v2/token", {
+        headers: { "XSRF-TOKEN": CSRFToken },
+      })
+    ).data.accessToken;
 
   useEffect(() => {
-    refreshToken();
-    getBulan();
-    getMasterUmur();
+    if (!user || !user.satKerId) return;
+    token()
+      .then((t) =>
+        axios.get(`/apisirs6v2/rumahsakit/${user.satKerId}`, {
+          headers: { Authorization: `Bearer ${t}` },
+        })
+      )
+      .then((r) => setRumahSakit(r.data.data))
+      .catch(() =>
+        setRumahSakit({
+          id: user.satKerId,
+          nama: user.nama || `RS ${user.satKerId}`,
+        })
+      );
+    return () => permintaan.current && permintaan.current.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [user && user.satKerId]);
 
-  useEffect(() => {}, [bulan, tahun, rumahSakit]);
-
-  const refreshToken = async () => {
+  const jalan = async (jenis, fn) => {
+    if (permintaan.current) permintaan.current.abort();
+    const c = new AbortController();
+    permintaan.current = c;
+    setProses(jenis);
+    setPesan(null);
     try {
-      const customConfig = {
-        headers: {
-          "XSRF-TOKEN": CSRFToken,
-        },
-      };
-      const response = await axios.get("/apisirs6v2/token", customConfig);
-      setToken(response.data.accessToken);
-      const decoded = jwt_decode(response.data.accessToken);
-      showRumahSakit(decoded.satKerId);
-      setExpire(decoded.exp);
-      setUser(decoded);
-    } catch (error) {
-      if (error.response) {
-        navigate("/");
+      await fn(c.signal, await token());
+    } catch (e) {
+      if (!axios.isCancel(e))
+        setPesan({
+          jenis: "gagal",
+          teks: pesanDari(e, "Permintaan gagal, silakan coba lagi."),
+        });
+    } finally {
+      if (permintaan.current === c) {
+        permintaan.current = null;
+        setProses("");
       }
     }
   };
 
-  const axiosJWT = axios.create();
-  axiosJWT.interceptors.request.use(
-    async (config) => {
-      const currentDate = new Date();
-      if (expire * 1000 < currentDate.getTime()) {
-        const customConfig = {
-          headers: {
-            "XSRF-TOKEN": CSRFToken,
-          },
-        };
-        const response = await axios.get("/apisirs6v2/token", customConfig);
-        config.headers.Authorization = `Bearer ${response.data.accessToken}`;
-        setToken(response.data.accessToken);
-        const decoded = jwt_decode(response.data.accessToken);
-        setExpire(decoded.exp);
-      }
-      return config;
-    },
-    (error) => {
-      return Promise.reject(error);
-    },
+  const muatTersimpan = (p, page = 1, cari = "") =>
+    jalan("tampil", async (signal, t) => {
+      const r = await axios.get(URL_API, {
+        headers: { Authorization: `Bearer ${t}` },
+        params: {
+          periode: `${p.tahun}-${p.bulan}`,
+          page,
+          limit: PER_HALAMAN,
+          cari,
+        },
+        signal,
+      });
+      setTersimpan(r.data.data);
+    });
+
+  const muatHalamanDraft = (page = 1, cari = "", berubah = hanyaBerubah) =>
+    jalan("halaman", async (signal, t) => {
+      const r = await axios.get(`${URL_API}/pratinjau/${pratinjau.draft}`, {
+        headers: { Authorization: `Bearer ${t}` },
+        params: {
+          page,
+          limit: PER_HALAMAN,
+          cari,
+          hanyaBerubah: berubah ? "1" : "0",
+        },
+        signal,
+      });
+      setHalamanPratinjau(r.data.data);
+    });
+
+  const [cari, ubahCari, setCari] = useCariTertunda((v) =>
+    pratinjau ? muatHalamanDraft(1, v) : periode && muatTersimpan(periode, 1, v)
   );
 
-  const getBulan = async () => {
-    const results = [];
-    results.push({
-      key: "Januari",
-      value: "01",
-    });
-    results.push({
-      key: "Febuari",
-      value: "02",
-    });
-    results.push({
-      key: "Maret",
-      value: "03",
-    });
-    results.push({
-      key: "April",
-      value: "04",
-    });
-    results.push({
-      key: "Mei",
-      value: "05",
-    });
-    results.push({
-      key: "Juni",
-      value: "06",
-    });
-    results.push({
-      key: "Juli",
-      value: "07",
-    });
-    results.push({
-      key: "Agustus",
-      value: "08",
-    });
-    results.push({
-      key: "September",
-      value: "09",
-    });
-    results.push({
-      key: "Oktober",
-      value: "10",
-    });
-    results.push({
-      key: "November",
-      value: "11",
-    });
-    results.push({
-      key: "Desember",
-      value: "12",
-    });
-
-    setDaftarBulan([...results]);
+  const terapkan = ({ bulan, tahun }) => {
+    setShow(false);
+    const p = { bulan, tahun };
+    setPeriode(p);
+    setPratinjau(null);
+    setHalamanPratinjau(null);
+    setCari("");
+    muatTersimpan(p, 1, "");
   };
 
-  const bulanChangeHandler = (e) => {
-    setBulan(e.target.value);
-  };
-
-  const tahunChangeHandler = (event) => {
-    setTahun(event.target.value);
-  };
-
-  const provinsiChangeHandler = (e) => {
-    const provinsiId = e.target.value;
-    getKabKota(provinsiId);
-  };
-
-  const kabKotaChangeHandler = (e) => {
-    const kabKotaId = e.target.value;
-    getRumahSakit(kabKotaId);
-  };
-
-  const rumahSakitChangeHandler = (e) => {
-    const rsId = e.target.value;
-    showRumahSakit(rsId);
-  };
-
-  const getRumahSakit = async (kabKotaId) => {
-    try {
-      const response = await axiosJWT.get("/apisirs6v2/rumahsakit/", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        params: {
-          kabKotaId: kabKotaId,
-        },
+  const tarik = () =>
+    jalan("tarik", async (signal, t) => {
+      const r = await axios.get(`${URL_API}/pratinjau`, {
+        headers: { Authorization: `Bearer ${t}` },
+        params: { periode: `${periode.tahun}-${periode.bulan}` },
+        signal,
       });
-      setDaftarRumahSakit(response.data.data);
-    } catch (error) {}
-  };
-
-  const showRumahSakit = async (id) => {
-    try {
-      const response = await axiosJWT.get("/apisirs6v2/rumahsakit/" + id, {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
+      setPratinjau(r.data.data);
+      setHalamanPratinjau({
+        rows: r.data.data.rows,
+        pagination: r.data.data.pagination,
       });
+      setHanyaBerubah(false);
+      setCari("");
+    });
 
-      setRumahSakit(response.data.data);
-    } catch (error) {}
-  };
-
-  const getPageData = async (requestedPage = 1, requestedLimit = limit) => {
-    setDataRL([]); // 🔥 reset dulu
-
-    const config2 = {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      params: {
-        rsId: rumahSakit.id,
-        periode: `${tahun}-${bulan}`,
-        page: requestedPage,
-        limit: requestedLimit,
-      },
-    };
-
-    const responseShow = await axiosJWT.get(
-      "/apisirs6v2/rllimatitiksatusatusehatpage",
-      config2,
-    );
-
-    const rawData = responseShow.data.data;
-    const { pages } = responseShow.data.pagination || {};
-
-    // Transformasi data supaya group per ICD 10
-    const mapICD = new Map();
-
-    rawData.forEach((item) => {
-      const icd = item.icd_10;
-      if (!mapICD.has(icd)) {
-        mapICD.set(icd, {
-          icd_10: icd,
-          diagnosis: item.diagnosis,
-          total_kunjungan: {
-            male: 0,
-            female: 0,
-            total: 0,
+  const simpan = () =>
+    jalan("simpan", async (signal, t) => {
+      const r = await axios.post(
+        URL_API,
+        { draft: pratinjau.draft },
+        {
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${t}`,
+            "XSRF-TOKEN": CSRFToken,
           },
-          umur: [],
-        });
-      }
-
-      const current = mapICD.get(icd);
-
-      current.total_kunjungan.male += item.male_visits;
-      current.total_kunjungan.female += item.female_visits;
-      current.total_kunjungan.total += item.total_visits;
-
-      current.umur.push({
-        age_group: item.age_groups_satusehat?.name || "-",
-        kunjungan_baru: {
-          male: item.male_new_cases,
-          female: item.females_new_cases,
-          total: item.total_new_cases,
-        },
-      });
-    });
-
-    const groupedData = Array.from(mapICD.values());
-    const finalData = transformDataWithMasterUmur(groupedData, masterUmur);
-    setDataRL(finalData);
-    setPage(requestedPage);
-    setTotalPages(pages || 1);
-  };
-
-  const getDataRL = async (e, requestedPage = 1, requestedLimit = limit) => {
-    if (e) e.preventDefault();
-
-    if (!rumahSakit) {
-      toast(`Rumah sakit harus dipilih`, {
-        position: toast.POSITION.TOP_RIGHT,
-      });
-      return;
-    }
-
-    const filter = [];
-    filter.push("nama: ".concat(rumahSakit.nama));
-    filter.push("periode: ".concat(String(tahun).concat("-").concat(bulan)));
-    setFilterLabel(filter);
-    handleClose();
-
-    setLoading(true);
-    try {
-      //   if (!initialDataLoaded) {
-      //     // await getInitialData(); // hanya dipanggil sekali
-      //   }
-      await getPageData(requestedPage, requestedLimit); // dipanggil setiap kali request page
-    } catch (error) {
-      const detailMessage =
-        error.response?.data?.detail || error.message || "Terjadi kesalahan";
-      toast.error(detailMessage);
-    } finally {
-      setLoading(false);
-      setSudahFilter(true);
-    }
-  };
-
-  const tarikDataSatusehat = async () => {
-    try {
-      setLoading(true);
-      const response = await getDataSatusehat(
-        axiosJWT,
-        token,
-        rumahSakit.id,
-        tahun,
-        bulan,
+          signal,
+        }
       );
-
-      if (response.status) {
-        toast.success(response.message);
-        getDataRL();
-      } else {
-        toast.error("Status SatuSehat : " + response.message);
-      }
-    } catch (err) {
-      toast.error("Gagal menarik data Satusehat.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchData = (newPage) => {
-    // getRL(null, newPage, limit);
-    getDataRL(null, newPage, limit);
-  };
-
-  const getMasterUmur = async () => {
-    try {
-      const config2 = {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      };
-
-      const res = await axiosJWT.get(
-        "/apisirs6v2/getMasterumursatusehat",
-        config2,
-      );
-
-      setMasterUmur(res.data.data); // asumsi master umur di res.data.data
-    } catch (error) {
-      console.error("Gagal load master umur", error);
-    }
-  };
-
-  const transformDataWithMasterUmur = (groupedData, masterUmur) => {
-    return groupedData.map((item) => {
-      // buat objek umur lengkap dengan default 0
-      const umurMap = {};
-      masterUmur.forEach((umur) => {
-        umurMap[umur.name] = 0; // default 0 kunjungan total
-      });
-
-      // isi data umur dari item.umur
-      item.umur.forEach((u) => {
-        const ageName = u.age_group || "-";
-        umurMap[ageName] = u.kunjungan_baru.total ?? 0;
-      });
-
-      return {
-        ...item,
-        umurMap, // ini yang akan dipakai di render
-      };
-    });
-  };
-
-  const handleClose = () => setShow(false);
-
-  const handleShow = () => {
-    const jenisUserId = user.jenisUserId;
-    const satKerId = user.satKerId;
-    switch (jenisUserId) {
-      case 1:
-        getProvinsi();
-        setBulan(1);
-        setShow(true);
-        break;
-      case 2:
-        getKabKota(satKerId);
-        setBulan(1);
-        setShow(true);
-        break;
-      case 3:
-        getRumahSakit(satKerId);
-        setBulan(1);
-        setShow(true);
-        break;
-      case 4:
-        showRumahSakit(satKerId);
-        setBulan(1);
-        setShow(true);
-        break;
-      default:
-    }
-  };
-
-  const getProvinsi = async () => {
-    try {
-      const customConfig = {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-      };
-      const results = await axiosJWT.get("/apisirs6v2/provinsi", customConfig);
-
-      const daftarProvinsi = results.data.data.map((value) => {
-        return value;
-      });
-
-      setDaftarProvinsi(daftarProvinsi);
-    } catch (error) {
-      console.log(error);
-    }
-  };
-
-  const getKabKota = async (provinsiId) => {
-    try {
-      const customConfig = {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+      setPratinjau(null);
+      setHalamanPratinjau(null);
+      setCari("");
+      const res = await axios.get(URL_API, {
+        headers: { Authorization: `Bearer ${t}` },
         params: {
-          provinsiId: provinsiId,
+          periode: `${periode.tahun}-${periode.bulan}`,
+          page: 1,
+          limit: PER_HALAMAN,
         },
-      };
-      const results = await axiosJWT.get("/apisirs6v2/kabkota", customConfig);
-
-      const daftarKabKota = results.data.data.map((value) => {
-        return value;
+        signal,
       });
+      setTersimpan(res.data.data);
+      setPesan({
+        jenis: "sukses",
+        teks: `${r.data.message} (${fmt(r.data.data.jumlah_icd)} kode ICD).`,
+      });
+    });
 
-      setDaftarKabKota(daftarKabKota);
-    } catch (error) {
-      console.log(error);
-    }
+  const batal = () => {
+    setPratinjau(null);
+    setHalamanPratinjau(null);
+    setCari("");
+    setPesan(null);
+    if (periode) muatTersimpan(periode, 1, "");
   };
 
-  const LoadingTable = ({ data, loading }) => {
-    return (
-      <>
-        <div>
-          {loading && (
-            <div
-              style={{
-                position: "fixed",
-                top: 0,
-                left: 0,
-                width: "100%",
-                height: "100%",
-                backgroundColor: "rgba(255,255,255,0.7)",
-                display: "flex",
-                justifyContent: "center",
-                alignItems: "center",
-                zIndex: 9999,
-                flexDirection: "column",
-              }}
-            >
-              <Spinner animation="border" variant="primary" />
-              <div
-                style={{
-                  marginTop: 10,
-                  fontWeight: "bold",
-                  color: "#007bff",
-                }}
-              >
-                Mohon Tunggu...
-              </div>
-            </div>
-          )}
-
-          <div className={tv["table-container"]}>
-            <table
-              className={tv.table}
-              style={{
-                filter: loading ? "blur(2px)" : "none",
-                width: `${400 + (masterUmur.length * 3 + 3) * 95}px`,
-              }}
-              ref={tableRef}
-            >
-              <colgroup>
-                <col className={tv["w-no"]} />
-                <col className={tv["w-kode"]} />
-                <col className={tv["w-diag"]} />
-                {Array.from({ length: masterUmur.length * 3 + 3 }).map(
-                  (_, i) => (
-                    <col key={i} className={tv["w-angka"]} />
-                  ),
-                )}
-              </colgroup>
-              <thead>
-                <tr>
-                  <th rowSpan={3} className={tv["col-no"]}>
-                    No.
-                  </th>
-                  <th rowSpan={3} className={tv["col-icd"]}>
-                    ICD 10
-                  </th>
-                  <th rowSpan={3} className={tv["col-diagnosis"]}>
-                    Diagnosis
-                  </th>
-                  <th
-                    colSpan={masterUmur.length * 3}
-                    className={tv["group-head"]}
-                  >
-                    <span
-                      className={`${tv["group-label"]} ${tv["group-label-ss"]}`}
-                    >
-                      Kunjungan Kasus Baru per Umur
-                    </span>
-                  </th>
-
-                  <th colSpan={3} rowSpan={2} className={tv["wrap"]}>
-                    Total Kunjungan
-                  </th>
-                </tr>
-                <tr className={tv["subheader-row"]}>
-                  {masterUmur.map((umur) => (
-                    <th key={umur.name} colSpan={3}>
-                      {umur.name}
-                    </th>
-                  ))}
-                </tr>
-                <tr className={tv["subsubheader-row"]}>
-                  {masterUmur.map((umur) => (
-                    <React.Fragment key={`${umur.name}-sub`}>
-                      <th>L</th>
-                      <th>P</th>
-                      <th>Total</th>
-                    </React.Fragment>
-                  ))}
-                  <th>Laki-laki</th>
-                  <th>Perempuan</th>
-                  <th>Total</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {loading && (
-                  <tr>
-                    <td colSpan={6 + masterUmur.length * 3}>Loading...</td>
-                  </tr>
-                )}
-
-                {!loading &&
-                  dataRL.map((item, idx) => (
-                    <tr key={item.icd_10}>
-                      <td className={tv["col-no"]}>
-                        {idx + 1 + (page - 1) * limit}
-                      </td>
-                      <td className={tv["col-icd"]}>{item.icd_10}</td>
-                      <td className={tv["col-diagnosis"]}>{item.diagnosis}</td>
-                      {masterUmur.map((umur) => {
-                        const umurData = item.umur.find(
-                          (u) => u.age_group === umur.name,
-                        );
-                        return (
-                          <React.Fragment key={`${item.icd_10}-${umur.name}`}>
-                            <td>{umurData?.kunjungan_baru?.male ?? "0"}</td>
-                            <td>{umurData?.kunjungan_baru?.female ?? "0"}</td>
-                            <td>{umurData?.kunjungan_baru?.total ?? "0"}</td>
-                          </React.Fragment>
-                        );
-                      })}
-                      <td>{item.total_kunjungan?.male ?? "-"}</td>
-                      <td>{item.total_kunjungan?.female ?? "-"}</td>
-                      <td>{item.total_kunjungan?.total ?? "-"}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Pagination Controls */}
-          <div className={tv["pagination"]}>
-            <button
-              onClick={() => fetchData(page - 1)}
-              disabled={page <= 1 || loading}
-              className="btn btn-sm"
-              style={{ backgroundColor: "#779D9E", color: "#FFFFFF" }}
-            >
-              Prev
-            </button>
-
-            <span>
-              Page {page} of {totalPages}
-            </span>
-
-            <button
-              onClick={() => fetchData(page + 1)}
-              disabled={page >= totalPages || loading}
-              className="btn btn-sm"
-              style={{ backgroundColor: "#779D9E", color: "#FFFFFF" }}
-            >
-              Next
-            </button>
-          </div>
-        </div>
-      </>
-    );
-  };
+  const labelPeriode = periode
+    ? `${NAMA_BULAN[periode.bulan - 1]} ${periode.tahun}`
+    : "";
+  const sibuk = !!proses;
+  const rg = pratinjau && pratinjau.ringkasan;
+  const data = pratinjau ? halamanPratinjau : tersimpan;
+  const rows = (data && data.rows) || [];
+  const pagination = data && data.pagination;
+  const adaTersimpan = !!(
+    tersimpan &&
+    tersimpan.pagination &&
+    tersimpan.pagination.totalBaris
+  );
 
   return (
     <div>
-      <ToastContainer />
-      <Modal show={show} onHide={handleClose} style={{ position: "fixed" }}>
-        <Modal.Header closeButton>
-          <Modal.Title>Filter</Modal.Title>
-        </Modal.Header>
+      <FilterRLModal
+        show={show}
+        onHide={() => setShow(false)}
+        onApply={terapkan}
+        judul="RL 5.1 Morbiditas Pasien Rawat Jalan — SATUSEHAT"
+        user={user}
+        w={wilayah}
+        rumahSakitSendiri={rumahSakit}
+        bulanAwal={periode ? periode.bulan : awal.getMonth() + 1}
+        tahunAwal={periode ? periode.tahun : awal.getFullYear()}
+      />
 
-        <form onSubmit={getDataRL}>
-          <Modal.Body>
-            {user.jenisUserId === 1 ? (
-              <>
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="provinsi"
-                    id="provinsi"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => provinsiChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarProvinsi.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="provinsi">Provinsi</label>
-                </div>
-
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="kabKota"
-                    id="kabKota"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => kabKotaChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarKabKota.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="kabKota">Kab/Kota</label>
-                </div>
-
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="rumahSakit"
-                    id="rumahSakit"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => rumahSakitChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarRumahSakit.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="rumahSakit">Rumah Sakit</label>
-                </div>
-              </>
+      <div className={bilah.alat}>
+        <button
+          type="button"
+          className="btn"
+          style={tombolFilter}
+          onClick={() => setShow(true)}
+          disabled={sibuk}
+        >
+          {proses === "tampil" ? "Memuat…" : "Filter"}
+        </button>
+        {periode && !pratinjau && (
+          <button
+            type="button"
+            className={`${bilah.tombol} ${bilah.tombolSekunder}`}
+            onClick={tarik}
+            disabled={sibuk}
+          >
+            {proses === "tarik" ? (
+              <ArrowClockwise size={14} className={bilah.putar} />
             ) : (
-              <></>
+              <CloudDownload size={14} />
             )}
-            {user.jenisUserId === 2 ? (
-              <>
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="kabKota"
-                    id="kabKota"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => kabKotaChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarKabKota.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="kabKota">Kab/Kota</label>
-                </div>
+            {proses === "tarik"
+              ? "Menarik…"
+              : adaTersimpan
+                ? "Tarik ulang dari SATUSEHAT"
+                : "Tarik dari SATUSEHAT"}
+          </button>
+        )}
+      </div>
 
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="rumahSakit"
-                    id="rumahSakit"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => rumahSakitChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarRumahSakit.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="rumahSakit">Rumah Sakit</label>
-                </div>
-              </>
-            ) : (
-              <></>
-            )}
-            {user.jenisUserId === 3 ? (
-              <>
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="rumahSakit"
-                    id="rumahSakit"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => rumahSakitChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarRumahSakit.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="rumahSakit">Rumah Sakit</label>
-                </div>
-              </>
-            ) : (
-              <></>
-            )}
-            <div
-              className="form-floating"
-              style={{ width: "70%", display: "inline-block" }}
-            >
-              <select
-                typeof="select"
-                className="form-control"
-                onChange={bulanChangeHandler}
-                required
-              >
-                <option value="">Pilih Bulan</option>
-                {daftarBulan.map((bulan) => {
-                  return (
-                    <option
-                      key={bulan.value}
-                      name={bulan.key}
-                      value={bulan.value}
-                    >
-                      {bulan.key}
-                    </option>
-                  );
-                })}
-              </select>
-              <label>Bulan</label>
-            </div>
-            <div
-              className="form-floating"
-              style={{ width: "30%", display: "inline-block" }}
-            >
-              <input
-                name="tahun"
-                type="number"
-                className="form-control"
-                id="tahun"
-                placeholder="Tahun"
-                value={tahun}
-                onChange={(e) => tahunChangeHandler(e)}
-                disabled={false}
-              />
-              <label htmlFor="tahun">Tahun</label>
-            </div>
-          </Modal.Body>
-          <Modal.Footer>
-            <div className="mt-3 mb-3">
-              <ToastContainer />
-              <button type="submit" className="btn btn-outline-success">
-                <HiSaveAs size={20} /> Terapkan
-              </button>
-            </div>
-          </Modal.Footer>
-        </form>
-      </Modal>
-
-      <div className="row">
-        <div className="col-md-12">
-          <div style={{ marginBottom: "10px" }}>
-            <button
-              className="btn"
-              style={{
-                fontSize: "18px",
-                backgroundColor: "#779D9E",
-                color: "#FFFFFF",
-              }}
-              onClick={handleShow}
-            >
-              Filter
-            </button>
-
-            {sudahFilter && (
-              <button
-                className="btn"
-                style={{
-                  fontSize: "18px",
-                  backgroundColor: "#779D9E",
-                  color: "#FFFFFF",
-                  marginLeft: "10px",
-                }}
-                onClick={tarikDataSatusehat}
-                disabled={loading}
-              >
-                <FaSync />
-                {loading ? "Memproses..." : "Tarik Data"}
-              </button>
-            )}
-
-            {/* <DownloadTableExcel
-              filename={namafile}
-              sheet="data RL 51"
-              currentTableRef={tableRef.current}
-            > */}
-            {/* <button
-                className="btn"
-                style={{
-                  fontSize: "18px",
-                  marginLeft: "5px",
-                  backgroundColor: "#779D9E",
-                  color: "#FFFFFF",
-                }}
-              >
-                {" "}
-                Download
-              </button> */}
-            {/* </DownloadTableExcel> */}
-          </div>
-
-          <div>
-            <FilterSummary items={filterLabel} />
-          </div>
-
-          <LoadingTable
-            data={dataRL}
-            loading={loading}
-            page={page}
-            totalPages={totalPages}
-            fetchData={fetchData}
+      {periode && (
+        <div className="mt-2">
+          <FilterSummary
+            items={[
+              {
+                label: "Rumah Sakit",
+                value: rumahSakit ? rumahSakit.nama : "-",
+              },
+              {
+                label: "Organization ID",
+                value:
+                  (pratinjau && pratinjau.organization_id) ||
+                  (tersimpan && tersimpan.organization_id) ||
+                  "-",
+              },
+              { label: "Periode", value: labelPeriode },
+            ]}
           />
         </div>
-      </div>
+      )}
+
+      {pesan && (
+        <div
+          className={`${bilah.info} ${pesan.jenis === "gagal" ? bilah.peringatan : ""}`}
+          role={pesan.jenis === "gagal" ? "alert" : "status"}
+        >
+          {pesan.jenis === "gagal" ? (
+            <ExclamationTriangle size={15} />
+          ) : (
+            <CheckCircle size={15} />
+          )}
+          <span>{pesan.teks}</span>
+        </div>
+      )}
+
+      {periode && !pratinjau && adaTersimpan && !sibuk && (
+        <div className={bilah.status}>
+          <Database size={15} />
+          <span>
+            Data tersimpan <strong>{labelPeriode}</strong> · disimpan{" "}
+            {formatWaktu(tersimpan.disimpan)} ·{" "}
+            {fmt(tersimpan.pagination.totalBaris)} kode ICD
+          </span>
+        </div>
+      )}
+
+      {pratinjau && (
+        <div className={`${bilah.pratinjau} ${gaya.pratinjauBawah}`}>
+          <div className={bilah.pratinjauTeks}>
+            <ExclamationTriangle size={16} />
+            <div>
+              <strong>Pratinjau — data belum disimpan.</strong> Data SATUSEHAT{" "}
+              {labelPeriode} · diambil {formatWaktu(pratinjau.diambil)} ·{" "}
+              {fmt(rg.jumlah_icd)} kode ICD.
+              <div className={bilah.ringkasBeda}>
+                {!rg.adaTersimpan
+                  ? "Belum ada data tersimpan; seluruh data ini akan disimpan sebagai data baru."
+                  : rg.baru || rg.berubah || rg.hilang
+                    ? [
+                        rg.berubah
+                          ? `${fmt(rg.berubah)} kode ICD berubah`
+                          : null,
+                        rg.baru ? `${fmt(rg.baru)} kode ICD baru` : null,
+                        rg.hilang
+                          ? `${fmt(rg.hilang)} kode ICD tidak ada lagi`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ") +
+                      " dibanding data tersimpan (ditandai di tabel)."
+                    : "Sama persis dengan data tersimpan."}{" "}
+                Pratinjau berlaku {pratinjau.berlaku_menit || 30} menit.
+                {rg.rentangTakDikenal &&
+                  rg.rentangTakDikenal.length > 0 &&
+                  ` Rentang umur tidak dikenal: ${rg.rentangTakDikenal.join(", ")}.`}
+              </div>
+            </div>
+          </div>
+          <div className={bilah.pratinjauAksi}>
+            <button
+              type="button"
+              className={`${bilah.tombol} ${bilah.tombolBatal}`}
+              onClick={batal}
+              disabled={sibuk}
+            >
+              <XLg size={12} /> Batal
+            </button>
+            <button
+              type="button"
+              className={`${bilah.tombol} ${bilah.tombolSimpan}`}
+              onClick={simpan}
+              disabled={sibuk || !rg.jumlah_icd}
+              title={
+                !rg.jumlah_icd
+                  ? "Tidak ada data SATUSEHAT untuk disimpan"
+                  : undefined
+              }
+            >
+              {proses === "simpan" ? (
+                <ArrowClockwise size={14} className={bilah.putar} />
+              ) : (
+                <Save size={14} />
+              )}
+              {proses === "simpan" ? "Menyimpan…" : "Simpan"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {periode && (
+        <div className={gaya41.alatTabel}>
+          <input
+            type="search"
+            className={gaya41.cari}
+            placeholder="Cari kode ICD atau nama diagnosis…"
+            value={cari}
+            onChange={(e) => ubahCari(e.target.value)}
+            aria-label="Cari kode ICD atau diagnosis"
+          />
+          <div>
+            {pratinjau && rg.adaTersimpan && (
+              <label className={gaya41.saklar}>
+                <input
+                  type="checkbox"
+                  checked={hanyaBerubah}
+                  onChange={(e) => {
+                    setHanyaBerubah(e.target.checked);
+                    muatHalamanDraft(1, cari, e.target.checked);
+                  }}
+                />
+                Hanya yang baru/berubah
+              </label>
+            )}
+          </div>
+        </div>
+      )}
+
+      <TabelRL51
+        rows={rows}
+        total={pratinjau ? pratinjau.total : tersimpan && tersimpan.total}
+        nomorAwal={pagination ? (pagination.page - 1) * pagination.limit : 0}
+        pratinjau={!!pratinjau}
+        memuat={sibuk}
+        pesanKosong={
+          !periode
+            ? ""
+            : cari
+              ? `Tidak ada kode ICD yang cocok dengan "${cari}"`
+              : pratinjau
+                ? "SATUSEHAT tidak mengirim data untuk periode ini"
+                : "Belum ada data SATUSEHAT tersimpan untuk periode ini. Tekan Tarik dari SATUSEHAT untuk melihat pratinjau."
+        }
+      />
+      <Halaman
+        pagination={pagination}
+        memuat={sibuk}
+        ke={(page) =>
+          pratinjau
+            ? muatHalamanDraft(page, cari)
+            : muatTersimpan(periode, page, cari)
+        }
+      />
     </div>
   );
-}
+};
+
+// =====================================================================
+// Tampilan Dinkes / Kemenkes: rekap wilayah per kode ICD (baca saja)
+// =====================================================================
+const TampilanWilayah = ({ user }) => {
+  const { CSRFToken } = useCSRFTokenContext();
+  const [token, setToken] = useState("");
+  const [show, setShow] = useState(false);
+  const [filter, setFilter] = useState(null); // { params, periode, bulan, tahun }
+  const [label, setLabel] = useState([]);
+  const [hasil, setHasil] = useState(null);
+  const [memuat, setMemuat] = useState(false);
+  const [pesan, setPesan] = useState("");
+  const awal = awalBulan();
+  const permintaan = useRef(null);
+
+  const ambilToken = async () =>
+    (
+      await axios.get("/apisirs6v2/token", {
+        headers: { "XSRF-TOKEN": CSRFToken },
+      })
+    ).data.accessToken;
+
+  useEffect(() => {
+    ambilToken()
+      .then(setToken)
+      .catch(() => {});
+    return () => permintaan.current && permintaan.current.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const wilayah = useWilayahRS({ user, api: axios, token, aktif: !!token });
+
+  const muat = async (f, page = 1, cari = "") => {
+    if (permintaan.current) permintaan.current.abort();
+    const c = new AbortController();
+    permintaan.current = c;
+    setMemuat(true);
+    setPesan("");
+    try {
+      const r = await axios.get(URL_API, {
+        headers: { Authorization: `Bearer ${await ambilToken()}` },
+        params: {
+          ...f.params,
+          periode: f.periode,
+          page,
+          limit: PER_HALAMAN,
+          cari,
+        },
+        signal: c.signal,
+      });
+      setHasil(r.data.data);
+    } catch (e) {
+      if (axios.isCancel(e)) return;
+      setHasil(null);
+      setPesan(pesanDari(e, "Data SATUSEHAT gagal dimuat."));
+    } finally {
+      if (permintaan.current === c) {
+        permintaan.current = null;
+        setMemuat(false);
+      }
+    }
+  };
+
+  const [cari, ubahCari, setCari] = useCariTertunda(
+    (v) => filter && muat(filter, 1, v)
+  );
+
+  const terapkan = ({ rs, semuaWilayah, namaWilayah, bulan, tahun }) => {
+    const f = {
+      params: semuaWilayah || { rsId: rs.map((r) => r.id).join(";") },
+      periode: `${tahun}-${bulan}`,
+      bulan,
+      tahun,
+    };
+    setFilter(f);
+    setLabel([
+      {
+        label: "Rumah Sakit",
+        value: semuaWilayah
+          ? `Semua RS di ${namaWilayah} (${rs.length})`
+          : rs.length <= 3
+            ? rs.map((r) => r.nama).join(", ")
+            : `${rs.length} rumah sakit`,
+      },
+      { label: "Periode", value: `${NAMA_BULAN[bulan - 1]} ${tahun}` },
+    ]);
+    setShow(false);
+    setCari("");
+    muat(f, 1, "");
+  };
+
+  const rows = (hasil && hasil.rows) || [];
+  const pagination = hasil && hasil.pagination;
+
+  return (
+    <div>
+      <FilterRLModal
+        show={show}
+        onHide={() => setShow(false)}
+        onApply={terapkan}
+        judul="RL 5.1 Morbiditas Pasien Rawat Jalan — SATUSEHAT"
+        user={user}
+        w={wilayah}
+        rumahSakitSendiri={null}
+        maksPilih={MAKS_PILIH_RS}
+        bulanAwal={filter ? filter.bulan : awal.getMonth() + 1}
+        tahunAwal={filter ? filter.tahun : awal.getFullYear()}
+      />
+
+      <div className={bilah.alat}>
+        <button
+          type="button"
+          className="btn"
+          style={tombolFilter}
+          onClick={() => setShow(true)}
+        >
+          Filter
+        </button>
+      </div>
+      <div className="mt-2">
+        <FilterSummary items={label} />
+      </div>
+
+      <div className={`${bilah.status} ${bilah.statusKosong}`}>
+        <Database size={15} />
+        <span>
+          <strong>Rekap wilayah:</strong> jumlah per kode ICD dari data
+          SATUSEHAT yang <strong>sudah disimpan</strong> oleh rumah sakit
+          terpilih. Pilih satu rumah sakit di Filter untuk melihat data RS
+          tersebut.
+        </span>
+      </div>
+
+      {pesan && (
+        <div className={`${bilah.info} ${bilah.peringatan}`} role="alert">
+          <ExclamationCircle size={15} />
+          <span>{pesan}</span>
+        </div>
+      )}
+
+      {hasil && (
+        <div className={`${tabel.stats} mt-2`}>
+          <div className={tabel.stat}>
+            <span className={tabel.statValue}>{fmt(hasil.rsDipilih)}</span>
+            <span className={tabel.statLabel}>RS dipilih</span>
+          </div>
+          <div className={`${tabel.stat} ${tabel.statOk}`}>
+            <CheckCircle size={16} />
+            <span className={tabel.statValue}>{fmt(hasil.rsBerdata)}</span>
+            <span className={tabel.statLabel}>sudah ada data SATUSEHAT</span>
+          </div>
+          <div className={`${tabel.stat} ${tabel.statWarn}`}>
+            <ExclamationCircle size={16} />
+            <span className={tabel.statValue}>
+              {fmt(
+                Math.max(0, (hasil.rsDipilih || 0) - (hasil.rsBerdata || 0))
+              )}
+            </span>
+            <span className={tabel.statLabel}>belum ada data</span>
+          </div>
+        </div>
+      )}
+      {hasil && hasil.rsTanpaOrganisasi > 0 && (
+        <div className={tabel.info}>
+          {fmt(hasil.rsTanpaOrganisasi)} RS terpilih belum memiliki Organization
+          ID SATUSEHAT.
+        </div>
+      )}
+
+      {filter && (
+        <div className={gaya41.alatTabel}>
+          <input
+            type="search"
+            className={gaya41.cari}
+            placeholder="Cari kode ICD atau nama diagnosis…"
+            value={cari}
+            onChange={(e) => ubahCari(e.target.value)}
+            aria-label="Cari kode ICD atau diagnosis"
+          />
+        </div>
+      )}
+
+      <TabelRL51
+        rows={rows}
+        total={hasil && hasil.total}
+        nomorAwal={pagination ? (pagination.page - 1) * pagination.limit : 0}
+        denganRS
+        memuat={memuat}
+        pesanKosong={
+          !hasil
+            ? ""
+            : cari
+              ? `Tidak ada kode ICD yang cocok dengan "${cari}"`
+              : "Belum ada data SATUSEHAT tersimpan untuk rumah sakit & periode ini"
+        }
+      />
+      <Halaman
+        pagination={pagination}
+        memuat={memuat}
+        ke={(page) => muat(filter, page, cari)}
+      />
+    </div>
+  );
+};
+
+const TabSatuSehatRL51 = ({ user = {} }) =>
+  bisaPilihBanyakRS(user) ? (
+    <TampilanWilayah user={user} />
+  ) : (
+    <TampilanRS user={user} />
+  );
+
+export default TabSatuSehatRL51;

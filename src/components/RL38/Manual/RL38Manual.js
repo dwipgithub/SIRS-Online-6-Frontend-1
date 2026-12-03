@@ -2,51 +2,145 @@ import React, { useState, useEffect, useRef } from "react";
 import axios from "axios";
 import jwt_decode from "jwt-decode";
 import { useNavigate, Link } from "react-router-dom";
+import { CheckCircle, ExclamationCircle } from "react-bootstrap-icons";
 import style from "./RL38Manual.module.css";
-import { HiSaveAs } from "react-icons/hi";
 import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import { confirmAlert } from "react-confirm-alert";
-import { Modal } from "react-bootstrap";
+import "react-confirm-alert/src/react-confirm-alert.css";
 import { DownloadTableExcel } from "react-export-table-to-excel";
 import { useCSRFTokenContext } from "../../Context/CSRFTokenContext";
 import FilterSummary from "../../Shared/FilterSummary";
+import FilterRLModal from "../../Shared/FilterRLModal";
+import useWilayahRS from "../../Shared/useWilayahRS";
+import { bisaInputData, bisaPilihBanyakRS, isRS } from "../../../utils/peran";
+
+// Batas dari backend (middleware/AksesRL.js): pilihan RS satu per satu
+// dikirim lewat URL (rsId=A;B;..), jadi dibatasi. "Pilih semua"
+// (semuaWilayah=1) tidak terkena batas ini.
+const MAKS_PILIH_RS = 100;
+// Jumlah RS per halaman tabel (pagination per RS di backend)
+const RS_PER_HALAMAN = 10;
+// Jumlah kolom tabel: No., Aksi/Nama RS, Jenis Pemeriksaan, 4 kolom angka
+const JUMLAH_KOLOM_TABEL = 7;
+
+// RL 3.8 bulanan: default periode = bulan lalu
+const periodeBawaan = () => {
+  const d = new Date();
+  d.setDate(1);
+  d.setMonth(d.getMonth() - 1);
+  return { bulan: d.getMonth() + 1, tahun: d.getFullYear() };
+};
+
+const pesanError = (error, cadangan) =>
+  (error && error.response && error.response.data && error.response.data.message) ||
+  cadangan;
+
+// Susun baris detail satu RS menjadi grup -> sub grup -> pemeriksaan
+// (sama dengan pengelompokan sebelumnya)
+const susunPerGrup = (baris) => {
+  const rlTemplate = baris.map((value) => {
+    const pemeriksaan = value.rl_tiga_titik_delapan_pemeriksaan || {};
+    const sub = pemeriksaan.rl_tiga_titik_delapan_group_pemeriksaan || {};
+    const header = sub.rl_tiga_titik_delapan_group_pemeriksaan_header || {};
+    return {
+      id: value.id,
+      groupId: header.no,
+      groupNama: header.nama,
+      subGroupId: sub.id,
+      subGroupNo: sub.no,
+      subGroupNama: sub.nama,
+      jenisKegiatanId: pemeriksaan.id,
+      jenisKegiatanNo: pemeriksaan.no,
+      jenisKegiatanNama: pemeriksaan.nama,
+      jumlahLaki: value.jumlahLaki,
+      jumlahPerempuan: value.jumlahPerempuan,
+      rataLaki: value.rataLaki,
+      rataPerempuan: value.rataPerempuan,
+    };
+  });
+
+  const subGroups = [];
+  const petaSub = {};
+  rlTemplate.forEach((value) => {
+    if (!petaSub[value.subGroupId]) {
+      petaSub[value.subGroupId] = {
+        groupId: value.groupId,
+        groupNama: value.groupNama,
+        subGroupId: value.subGroupId,
+        subGroupNo: value.subGroupNo,
+        subGroupNama: value.subGroupNama,
+        subGroupJumlahLaki: 0,
+        subGroupJumlahPerempuan: 0,
+        kegiatan: [],
+      };
+      subGroups.push(petaSub[value.subGroupId]);
+    }
+    const s = petaSub[value.subGroupId];
+    s.subGroupJumlahLaki += Number(value.jumlahLaki) || 0;
+    s.subGroupJumlahPerempuan += Number(value.jumlahPerempuan) || 0;
+    s.kegiatan.push(value);
+  });
+
+  const groups = [];
+  const petaGrup = {};
+  subGroups.forEach((value) => {
+    if (!petaGrup[value.groupId]) {
+      petaGrup[value.groupId] = {
+        groupId: value.groupId,
+        groupNama: value.groupNama,
+        groupJumlahLaki: 0,
+        groupJumlahPerempuan: 0,
+        details: [],
+      };
+      groups.push(petaGrup[value.groupId]);
+    }
+    const g = petaGrup[value.groupId];
+    g.groupJumlahLaki += value.subGroupJumlahLaki;
+    g.groupJumlahPerempuan += value.subGroupJumlahPerempuan;
+    g.details.push(value);
+  });
+  return groups;
+};
+
+// Baris dari backend sudah terurut per RS -> [{ rsId, namaRS, grup }]
+const susunPerRS = (rows) => {
+  const daftar = [];
+  rows.forEach((row) => {
+    const rsId = String(row.rs_id);
+    let rs = daftar[daftar.length - 1];
+    if (!rs || rs.rsId !== rsId) {
+      rs = { rsId, namaRS: row.nama_rs, baris: [] };
+      daftar.push(rs);
+    }
+    rs.baris.push(row);
+  });
+  return daftar.map((rs) => ({ ...rs, grup: susunPerGrup(rs.baris) }));
+};
 
 const RL38Manual = () => {
-  const [tahun, setTahun] = useState(String(new Date().getFullYear()));
-  const [bulan, setBulan] = useState("");
-  // const [namaRS, setNamaRS] = useState("");
-  // const [alamatRS, setAlamatRS] = useState("");
-  // const [namaPropinsi, setNamaPropinsi] = useState("");
-  // const [namaKabKota, setNamaKabKota] = useState("");
-  const [dataRL, setDataRL] = useState([]);
+  const [filterLabel, setFilterLabel] = useState([]);
+  const [rumahSakit, setRumahSakit] = useState(null); // profil RS sendiri (peran RS)
+  // { params, periode, bulan, tahun, jumlahRS } — params: {rsId} atau {semuaWilayah,...}
+  const [filterAktif, setFilterAktif] = useState(null);
+  const [dataRS, setDataRS] = useState([]); // [{ rsId, namaRS, grup }]
+  const [pagination, setPagination] = useState(null);
+  const [memuat, setMemuat] = useState(false);
+
   const [token, setToken] = useState("");
   const [expire, setExpire] = useState("");
-  const navigate = useNavigate();
-  const { CSRFToken } = useCSRFTokenContext();
-
-  //baru
-  const [filterLabel, setFilterLabel] = useState([]);
-  const [daftarBulan, setDaftarBulan] = useState([]);
-  const [rumahSakit, setRumahSakit] = useState("");
-  const [daftarRumahSakit, setDaftarRumahSakit] = useState([]);
-  const [daftarProvinsi, setDaftarProvinsi] = useState([]);
-  const [daftarKabKota, setDaftarKabKota] = useState([]);
   const [show, setShow] = useState(false);
   const [user, setUser] = useState({});
+  const [namafile, setNamaFile] = useState("rl38");
+  const navigate = useNavigate();
+  const { CSRFToken } = useCSRFTokenContext();
   const tableRef = useRef(null);
-  const [namafile, setNamaFile] = useState("");
+  const permintaanAktif = useRef(null);
+  const bawaan = useRef(periodeBawaan()).current;
 
   useEffect(() => {
     refreshToken();
-    // getDataRLTigaTitikDelapan('2023-01-01');
-    getBulan();
-    // const getLastYear = async () => {
-    //   const date = new Date();
-    //   setTahun(date.getFullYear());
-    //   return date.getFullYear();
-    // };
-    // getLastYear().then((results) => {});
+    return () => permintaanAktif.current && permintaanAktif.current.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -60,11 +154,9 @@ const RL38Manual = () => {
       const response = await axios.get("/apisirs6v2/token", customConfig);
       setToken(response.data.accessToken);
       const decoded = jwt_decode(response.data.accessToken);
-      showRumahSakit(decoded.satKerId);
+      if (isRS(decoded)) showRumahSakit(decoded.satKerId, response.data.accessToken);
       setExpire(decoded.exp);
       setUser(decoded);
-      // setExpire(decoded.exp);
-      // getDataRS(decoded.rsId);
     } catch (error) {
       if (error.response) {
         navigate("/");
@@ -95,319 +187,86 @@ const RL38Manual = () => {
     },
   );
 
-  const getBulan = async () => {
-    const results = [];
-    results.push({
-      key: "Januari",
-      value: "01",
-    });
-    results.push({
-      key: "Febuari",
-      value: "02",
-    });
-    results.push({
-      key: "Maret",
-      value: "03",
-    });
-    results.push({
-      key: "April",
-      value: "04",
-    });
-    results.push({
-      key: "Mei",
-      value: "05",
-    });
-    results.push({
-      key: "Juni",
-      value: "06",
-    });
-    results.push({
-      key: "Juli",
-      value: "07",
-    });
-    results.push({
-      key: "Agustus",
-      value: "08",
-    });
-    results.push({
-      key: "September",
-      value: "09",
-    });
-    results.push({
-      key: "Oktober",
-      value: "10",
-    });
-    results.push({
-      key: "November",
-      value: "11",
-    });
-    results.push({
-      key: "Desember",
-      value: "12",
-    });
+  const wilayah = useWilayahRS({
+    user,
+    api: axiosJWT,
+    token,
+    aktif: bisaPilihBanyakRS(user),
+  });
 
-    setDaftarBulan([...results]);
-  };
-
-  const bulanChangeHandler = async (e) => {
-    setBulan(e.target.value);
-  };
-
-  const tahunChangeHandler = (event) => {
-    setTahun(event.target.value);
-  };
-
-  const provinsiChangeHandler = (e) => {
-    const provinsiId = e.target.value;
-    getKabKota(provinsiId);
-  };
-
-  const kabKotaChangeHandler = (e) => {
-    const kabKotaId = e.target.value;
-    getRumahSakit(kabKotaId);
-  };
-
-  const rumahSakitChangeHandler = (e) => {
-    const rsId = e.target.value;
-    showRumahSakit(rsId);
-  };
-
-  const getRumahSakit = async (kabKotaId) => {
-    try {
-      const response = await axiosJWT.get("/apisirs6v2/rumahsakit/", {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        params: {
-          kabKotaId: kabKotaId,
-        },
-      });
-      setDaftarRumahSakit(response.data.data);
-    } catch (error) {}
-  };
-
-  const showRumahSakit = async (id) => {
+  const showRumahSakit = async (id, tokenAwal) => {
     try {
       const response = await axiosJWT.get("/apisirs6v2/rumahsakit/" + id, {
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${tokenAwal || token}`,
         },
       });
-
       setRumahSakit(response.data.data);
     } catch (error) {}
   };
 
-  const getRL = async (e) => {
-    e.preventDefault();
-    if (rumahSakit == null) {
-      toast(`rumah sakit harus dipilih`, {
+  // Satu permintaan aktif: permintaan lama dibatalkan bila filter berganti
+  const mulaiPermintaan = () => {
+    if (permintaanAktif.current) permintaanAktif.current.abort();
+    const controller = new AbortController();
+    permintaanAktif.current = controller;
+    setMemuat(true);
+    return controller;
+  };
+
+  const selesaiPermintaan = (controller) => {
+    if (permintaanAktif.current === controller) {
+      permintaanAktif.current = null;
+      setMemuat(false);
+    }
+  };
+
+  const muatData = async (params, periode, page) => {
+    const controller = mulaiPermintaan();
+    try {
+      const results = await axiosJWT.get("/apisirs6v2/rltigatitikdelapan", {
+        headers: { Authorization: `Bearer ${token}` },
+        params: { ...params, periode, page, limit: RS_PER_HALAMAN },
+        signal: controller.signal,
+      });
+      setDataRS(susunPerRS(results.data.data || []));
+      setPagination(results.data.pagination || null);
+    } catch (error) {
+      if (axios.isCancel(error)) return;
+      toast(pesanError(error, "Gagal mengambil data"), {
         position: toast.POSITION.TOP_RIGHT,
       });
-      return;
-    }
-    const filter = [];
-    filter.push("nama: ".concat(rumahSakit.nama));
-    filter.push("periode: ".concat(String(tahun).concat("-").concat(bulan)));
-    setFilterLabel(filter);
-    try {
-      const customConfig = {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        params: {
-          rsId: rumahSakit.id,
-          periode: String(tahun).concat("-").concat(bulan),
-        },
-      };
-
-      const detailkegiatan = await axiosJWT.get(
-        "/apisirs6v2/rltigatitikdelapan",
-        customConfig,
-      );
-
-      const rlTemplate = detailkegiatan.data.data.map((value, index) => {
-        return {
-          id: value.id,
-          groupId:
-            value.rl_tiga_titik_delapan_pemeriksaan
-              .rl_tiga_titik_delapan_group_pemeriksaan
-              .rl_tiga_titik_delapan_group_pemeriksaan_header.no,
-          groupNama:
-            value.rl_tiga_titik_delapan_pemeriksaan
-              .rl_tiga_titik_delapan_group_pemeriksaan
-              .rl_tiga_titik_delapan_group_pemeriksaan_header.nama,
-          subGroupId:
-            value.rl_tiga_titik_delapan_pemeriksaan
-              .rl_tiga_titik_delapan_group_pemeriksaan.id,
-          subGroupNo:
-            value.rl_tiga_titik_delapan_pemeriksaan
-              .rl_tiga_titik_delapan_group_pemeriksaan.no,
-          subGroupNama:
-            value.rl_tiga_titik_delapan_pemeriksaan
-              .rl_tiga_titik_delapan_group_pemeriksaan.nama,
-          jenisKegiatanId: value.rl_tiga_titik_delapan_pemeriksaan.id,
-          jenisKegiatanNo: value.rl_tiga_titik_delapan_pemeriksaan.no,
-          jenisKegiatanNama: value.rl_tiga_titik_delapan_pemeriksaan.nama,
-          jumlahLaki: value.jumlahLaki,
-          jumlahPerempuan: value.jumlahPerempuan,
-          rataLaki: value.rataLaki,
-          rataPerempuan: value.rataPerempuan,
-        };
-      });
-
-      let subGroups = [];
-      rlTemplate.reduce(function (res, value) {
-        if (!res[value.subGroupId]) {
-          res[value.subGroupId] = {
-            groupId: value.groupId,
-            groupNama: value.groupNama,
-            subGroupId: value.subGroupId,
-            subGroupNo: value.subGroupNo,
-            subGroupNama: value.subGroupNama,
-            subGroupJumlahLaki: 0,
-            subGroupJumlahPerempuan: 0,
-          };
-          subGroups.push(res[value.subGroupId]);
-        }
-        res[value.subGroupId].subGroupJumlahLaki += value.jumlahLaki;
-        res[value.subGroupId].subGroupJumlahPerempuan += value.jumlahPerempuan;
-        return res;
-      }, {});
-
-      let groups = [];
-      subGroups.reduce(function (res, value) {
-        if (!res[value.groupId]) {
-          res[value.groupId] = {
-            groupId: value.groupId,
-            groupNama: value.groupNama,
-            groupJumlahLaki: 0,
-            groupJumlahPerempuan: 0,
-          };
-          groups.push(res[value.groupId]);
-        }
-        res[value.groupId].groupJumlahLaki += value.subGroupJumlahLaki;
-        res[value.groupId].groupJumlahPerempuan +=
-          value.subGroupJumlahPerempuan;
-        return res;
-      }, {});
-
-      let satu = [];
-      let dua = [];
-
-      subGroups.forEach((element2) => {
-        const filterData2 = rlTemplate.filter((value2, index2) => {
-          return value2.subGroupId === element2.subGroupId;
-        });
-        dua.push({
-          groupId: element2.groupId,
-          subGroupId: element2.subGroupId,
-          subGroupNo: element2.subGroupNo,
-          subGroupNama: element2.subGroupNama,
-          subGroupJumlahLaki: element2.subGroupJumlahLaki,
-          subGroupJumlahPerempuan: element2.subGroupJumlahPerempuan,
-          kegiatan: filterData2,
-        });
-      });
-
-      groups.forEach((element) => {
-        const filterData = dua.filter((value, index) => {
-          return value.groupId === element.groupId;
-        });
-        satu.push({
-          groupId: element.groupId,
-          groupNama: element.groupNama,
-          groupJumlahLaki: element.groupJumlahLaki,
-          groupJumlahPerempuan: element.groupJumlahPerempuan,
-          details: filterData,
-        });
-      });
-
-      setDataRL(satu);
-      setNamaFile(
-        "rl38_" +
-          rumahSakit.id +
-          "_".concat(String(tahun).concat("-").concat(bulan).concat("-01")),
-      );
-      setRumahSakit(null);
-      handleClose();
-    } catch (error) {
-      console.log(error);
+    } finally {
+      selesaiPermintaan(controller);
     }
   };
 
-  const handleClose = () => setShow(false);
+  // Dari modal filter
+  const terapkanFilter = ({ rs, semuaWilayah, namaWilayah, bulan, tahun }) => {
+    // format periode lama "YYYY-MM" tetap dipakai
+    const periode = `${tahun}-${String(bulan).padStart(2, "0")}`;
+    const params = semuaWilayah || { rsId: rs.map((r) => r.id).join(";") };
+    const filter = { params, periode, bulan, tahun, jumlahRS: rs.length };
 
-  const handleShow = () => {
-    const jenisUserId = user.jenisUserId;
-    const satKerId = user.satKerId;
-    switch (jenisUserId) {
-      case 1:
-        getProvinsi();
-        setBulan("01");
-        setShow(true);
-        break;
-      case 2:
-        getKabKota(satKerId);
-        setBulan("01");
-        setShow(true);
-        break;
-      case 3:
-        getRumahSakit(satKerId);
-        setBulan("01");
-        setShow(true);
-        break;
-      case 4:
-        showRumahSakit(satKerId);
-        setBulan("01");
-        setShow(true);
-        break;
-      default:
-    }
-  };
-
-  const getProvinsi = async () => {
-    try {
-      const customConfig = {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-      };
-      const results = await axiosJWT.get("/apisirs6v2/provinsi", customConfig);
-
-      const daftarProvinsi = results.data.data.map((value) => {
-        return value;
-      });
-
-      setDaftarProvinsi(daftarProvinsi);
-    } catch (error) {
-      console.log(error);
-    }
-  };
-
-  const getKabKota = async (provinsiId) => {
-    try {
-      const customConfig = {
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        params: {
-          provinsiId: provinsiId,
-        },
-      };
-      const results = await axiosJWT.get("/apisirs6v2/kabkota", customConfig);
-
-      const daftarKabKota = results.data.data.map((value) => {
-        return value;
-      });
-
-      setDaftarKabKota(daftarKabKota);
-    } catch (error) {
-      console.log(error);
-    }
+    setFilterAktif(filter);
+    setDataRS([]);
+    setPagination(null);
+    setFilterLabel([
+      {
+        label: "Rumah Sakit",
+        value: semuaWilayah
+          ? `Semua RS di ${namaWilayah} (${rs.length})`
+          : rs.length <= 3
+          ? rs.map((r) => r.nama).join(", ")
+          : `${rs.length} rumah sakit`,
+      },
+      { label: "Periode", value: periode },
+    ]);
+    setNamaFile(
+      `rl38_${rs.length === 1 ? rs[0].id : `${rs.length}RS`}_${periode}-01`,
+    );
+    setShow(false);
+    muatData(params, periode, 1);
   };
 
   const deleteRL38 = async (id) => {
@@ -418,17 +277,13 @@ const RL38Manual = () => {
         "XSRF-TOKEN": CSRFToken,
       },
     };
-
-    await axios.get("/apisirs6v2/token", customConfig);
     try {
-      await axiosJWT.delete(
-        `/apisirs6v2/rltigatitikdelapan/${id}`,
-        customConfig,
-      );
-      window.location.reload(false);
+      await axiosJWT.delete(`/apisirs6v2/rltigatitikdelapan/${id}`, customConfig);
       toast("Data Berhasil Dihapus", {
         position: toast.POSITION.TOP_RIGHT,
       });
+      // muat ulang halaman yang sama agar pagination ikut diperbarui
+      muatData(filterAktif.params, filterAktif.periode, (pagination && pagination.page) || 1);
     } catch (error) {
       console.log(error);
       toast("Data Gagal Dihapus", {
@@ -454,234 +309,45 @@ const RL38Manual = () => {
       ],
     });
   };
+
+  // Peran selain RS melihat banyak RS: kolom ke-2 berisi Nama RS (bukan Aksi)
+  const denganRS = bisaPilihBanyakRS(user);
+  const halaman = pagination ? pagination.page : 1;
+  const totalHalaman = pagination ? pagination.totalHalaman : 0;
+  const nomorAwalRS = (halaman - 1) * RS_PER_HALAMAN;
+  const adaIsi = dataRS.length > 0;
+
+  // Sel kolom ke-2 untuk baris grup/sub grup: Nama RS (multi-RS) atau kosong
+  const selRS = (rs) =>
+    denganRS ? (
+      <td className={`${style["text-left"]} ${style["nama-rs"]}`}>
+        {rs.namaRS || "Rumah sakit"}
+        <small>{rs.rsId}</small>
+      </td>
+    ) : (
+      <td></td>
+    );
+
   return (
     <div>
-      <Modal show={show} onHide={handleClose} style={{ position: "fixed" }}>
-        <Modal.Header closeButton>
-          <Modal.Title>Filter</Modal.Title>
-        </Modal.Header>
-        <form onSubmit={getRL}>
-          <Modal.Body>
-            {user.jenisUserId === 1 ? (
-              <>
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="provinsi"
-                    id="provinsi"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => provinsiChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarProvinsi.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="provinsi">Provinsi</label>
-                </div>
-
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="kabKota"
-                    id="kabKota"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => kabKotaChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarKabKota.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="kabKota">Kab/Kota</label>
-                </div>
-
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="rumahSakit"
-                    id="rumahSakit"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => rumahSakitChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarRumahSakit.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="rumahSakit">Rumah Sakit</label>
-                </div>
-              </>
-            ) : (
-              <></>
-            )}
-            {user.jenisUserId === 2 ? (
-              <>
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="kabKota"
-                    id="kabKota"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => kabKotaChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarKabKota.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="kabKota">Kab/Kota</label>
-                </div>
-
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="rumahSakit"
-                    id="rumahSakit"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => rumahSakitChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarRumahSakit.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="rumahSakit">Rumah Sakit</label>
-                </div>
-              </>
-            ) : (
-              <></>
-            )}
-            {user.jenisUserId === 3 ? (
-              <>
-                <div
-                  className="form-floating"
-                  style={{ width: "100%", paddingBottom: "5px" }}
-                >
-                  <select
-                    name="rumahSakit"
-                    id="rumahSakit"
-                    typeof="select"
-                    className="form-select"
-                    onChange={(e) => rumahSakitChangeHandler(e)}
-                  >
-                    <option key={0} value={0}>
-                      Pilih
-                    </option>
-                    {daftarRumahSakit.map((nilai) => {
-                      return (
-                        <option key={nilai.id} value={nilai.id}>
-                          {nilai.nama}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <label htmlFor="rumahSakit">Rumah Sakit</label>
-                </div>
-              </>
-            ) : (
-              <></>
-            )}
-            <div
-              className="form-floating"
-              style={{ width: "70%", display: "inline-block" }}
-            >
-              <select
-                typeof="select"
-                className="form-control"
-                onChange={bulanChangeHandler}
-              >
-                {daftarBulan.map((bulan) => {
-                  return (
-                    <option
-                      key={bulan.value}
-                      name={bulan.key}
-                      value={bulan.value}
-                    >
-                      {bulan.key}
-                    </option>
-                  );
-                })}
-              </select>
-              <label>Bulan</label>
-            </div>
-            <div
-              className="form-floating"
-              style={{ width: "30%", display: "inline-block" }}
-            >
-              <input
-                name="tahun"
-                type="number"
-                className="form-control"
-                id="tahun"
-                placeholder="Tahun"
-                value={tahun}
-                onChange={(e) => tahunChangeHandler(e)}
-                disabled={false}
-              />
-              <label htmlFor="tahun">Tahun</label>
-            </div>
-          </Modal.Body>
-          <Modal.Footer>
-            <div className="mt-3 mb-3">
-              <ToastContainer />
-              <button type="submit" className="btn btn-outline-success">
-                <HiSaveAs size={20} /> Terapkan
-              </button>
-            </div>
-          </Modal.Footer>
-        </form>
-      </Modal>
+      <ToastContainer />
+      <FilterRLModal
+        show={show}
+        onHide={() => setShow(false)}
+        onApply={terapkanFilter}
+        judul="RL 3.8 Laboratorium"
+        user={user}
+        w={wilayah}
+        rumahSakitSendiri={rumahSakit}
+        maksPilih={MAKS_PILIH_RS}
+        bulanAwal={filterAktif ? filterAktif.bulan : bawaan.bulan}
+        tahunAwal={filterAktif ? filterAktif.tahun : bawaan.tahun}
+      />
 
       <div className="row">
         <div className="col-md-12">
           <div style={{ marginBottom: "10px" }}>
-            {user.jenisUserId === 4 ? (
+            {bisaInputData(user) && (
               <Link
                 className="btn"
                 to={`/rl38/tambah/`}
@@ -694,8 +360,6 @@ const RL38Manual = () => {
               >
                 +
               </Link>
-            ) : (
-              <></>
             )}
             <button
               className="btn"
@@ -704,16 +368,16 @@ const RL38Manual = () => {
                 backgroundColor: "#779D9E",
                 color: "#FFFFFF",
               }}
-              onClick={handleShow}
+              onClick={() => setShow(true)}
             >
               Filter
             </button>
+            {/* Mengunduh tabel yang sedang tampil (halaman RS aktif) */}
             <DownloadTableExcel
               filename={namafile}
-              sheet="data RL 35"
+              sheet="data RL 38"
               currentTableRef={tableRef.current}
             >
-              {/* <button> Export excel </button> */}
               <button
                 className="btn"
                 style={{
@@ -723,7 +387,6 @@ const RL38Manual = () => {
                   color: "#FFFFFF",
                 }}
               >
-                {" "}
                 Download
               </button>
             </DownloadTableExcel>
@@ -731,15 +394,38 @@ const RL38Manual = () => {
           <div>
             <FilterSummary items={filterLabel} />
           </div>
-          <div className={style["table-container"]}>
+
+          {denganRS && pagination && (
+            <div className={style.stats}>
+              <div className={style.stat}>
+                <span className={style.statValue}>{pagination.rsDipilih}</span>
+                <span className={style.statLabel}>RS dipilih</span>
+              </div>
+              <div className={`${style.stat} ${style.statOk}`}>
+                <CheckCircle size={16} />
+                <span className={style.statValue}>{pagination.totalRS}</span>
+                <span className={style.statLabel}>sudah mengisi</span>
+              </div>
+              <div className={`${style.stat} ${style.statWarn}`}>
+                <ExclamationCircle size={16} />
+                <span className={style.statValue}>{pagination.rsTanpaData}</span>
+                <span className={style.statLabel}>belum mengisi</span>
+              </div>
+            </div>
+          )}
+
+          <div
+            className={`${style["table-container"]} ${memuat ? style.memuat : ""}`}
+            aria-busy={memuat}
+          >
             <table className={style["table"]} ref={tableRef}>
               <thead className={style["thead"]}>
                 <tr className="main-header-row">
                   <th rowSpan={2} style={{ width: "5%" }}>
                     No.
                   </th>
-                  <th rowSpan={2} style={{ width: "13%" }}>
-                    Aksi
+                  <th rowSpan={2} style={{ width: denganRS ? "18%" : "13%" }}>
+                    {denganRS ? "Nama RS" : "Aksi"}
                   </th>
                   <th rowSpan={2} style={{ width: "30%" }}>
                     Jenis Pemeriksaan
@@ -755,26 +441,35 @@ const RL38Manual = () => {
                 </tr>
               </thead>
               <tbody>
-                {dataRL.map((value, index) => {
-                  return (
-                    <React.Fragment key={index}>
-                      <tr className={style["group-row"]}>
-                        <td>{value.groupId}</td>
-                        <td></td>
-                        <td className={style["text-left"]}>
-                          {value.groupNama}
-                        </td>
-                        <td>{value.groupJumlahLaki}</td>
-                        <td>{value.groupJumlahPerempuan}</td>
-                        <td></td>
-                        <td></td>
-                      </tr>
-                      {value.details.map((value2, index2) => {
-                        return (
+                {filterAktif && !memuat && !adaIsi && (
+                  <tr>
+                    <td colSpan={JUMLAH_KOLOM_TABEL} className={style.kosong}>
+                      Belum ada data untuk filter ini
+                    </td>
+                  </tr>
+                )}
+                {dataRS.map((rs, iRS) => (
+                  <React.Fragment key={rs.rsId}>
+                    {rs.grup.map((value, index) => (
+                      <React.Fragment key={index}>
+                        <tr
+                          className={`${style["group-row"]} ${
+                            denganRS && iRS > 0 && index === 0 ? style["rs-awal"] : ""
+                          }`}
+                        >
+                          <td>{value.groupId}</td>
+                          {selRS(rs)}
+                          <td className={style["text-left"]}>{value.groupNama}</td>
+                          <td>{value.groupJumlahLaki}</td>
+                          <td>{value.groupJumlahPerempuan}</td>
+                          <td></td>
+                          <td></td>
+                        </tr>
+                        {value.details.map((value2, index2) => (
                           <React.Fragment key={index2}>
                             <tr className={style["subgroup-row"]}>
                               <td>{value2.subGroupNo}</td>
-                              <td></td>
+                              {selRS(rs)}
                               <td className={style["text-left"]}>
                                 {value2.subGroupNama}
                               </td>
@@ -783,13 +478,14 @@ const RL38Manual = () => {
                               <td></td>
                               <td></td>
                             </tr>
-                            {value2.kegiatan.map((value3, index3) => {
-                              return (
-                                <tr key={index3}>
-                                  <td>{value3.jenisKegiatanNo}</td>
+                            {value2.kegiatan.map((value3) => (
+                              <tr key={value3.id}>
+                                <td>{value3.jenisKegiatanNo}</td>
+                                {denganRS ? (
+                                  selRS(rs)
+                                ) : (
                                   <td>
-                                    <ToastContainer />
-                                    {user.jenisUserId === 4 ? (
+                                    {bisaInputData(user) && (
                                       <div className={style["aksi"]}>
                                         <button
                                           className="btn btn-danger"
@@ -798,9 +494,7 @@ const RL38Manual = () => {
                                             border: "1px solid #FF6663",
                                           }}
                                           type="button"
-                                          onClick={(e) =>
-                                            confirmationDelete(value3.id)
-                                          }
+                                          onClick={() => confirmationDelete(value3.id)}
                                         >
                                           Hapus
                                         </button>
@@ -816,29 +510,63 @@ const RL38Manual = () => {
                                           Ubah
                                         </Link>
                                       </div>
-                                    ) : (
-                                      <></>
                                     )}
                                   </td>
-                                  <td className={style["text-left"]}>
-                                    &emsp;{value3.jenisKegiatanNama}
-                                  </td>
-                                  <td>{value3.jumlahLaki}</td>
-                                  <td>{value3.jumlahPerempuan}</td>
-                                  <td>{value3.rataLaki}</td>
-                                  <td>{value3.rataPerempuan}</td>
-                                </tr>
-                              );
-                            })}
+                                )}
+                                <td className={style["text-left"]}>
+                                  &emsp;{value3.jenisKegiatanNama}
+                                </td>
+                                <td>{value3.jumlahLaki}</td>
+                                <td>{value3.jumlahPerempuan}</td>
+                                <td>{value3.rataLaki}</td>
+                                <td>{value3.rataPerempuan}</td>
+                              </tr>
+                            ))}
                           </React.Fragment>
-                        );
-                      })}
-                    </React.Fragment>
-                  );
-                })}
+                        ))}
+                      </React.Fragment>
+                    ))}
+                  </React.Fragment>
+                ))}
               </tbody>
             </table>
           </div>
+
+          {totalHalaman > 1 && (
+            <nav className={style.pagination} aria-label="Halaman rumah sakit">
+              <span className={style["pagination-info"]}>
+                RS {nomorAwalRS + 1}–
+                {Math.min(nomorAwalRS + RS_PER_HALAMAN, pagination.totalRS)} dari{" "}
+                {pagination.totalRS} RS berdata
+              </span>
+              <div className={style["pagination-tombol"]}>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={halaman <= 1 || memuat}
+                  onClick={() => muatData(filterAktif.params, filterAktif.periode, halaman - 1)}
+                >
+                  ‹ Sebelumnya
+                </button>
+                <span className={style["pagination-halaman"]}>
+                  Halaman {halaman} / {totalHalaman}
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={halaman >= totalHalaman || memuat}
+                  onClick={() => muatData(filterAktif.params, filterAktif.periode, halaman + 1)}
+                >
+                  Berikutnya ›
+                </button>
+              </div>
+            </nav>
+          )}
+          {denganRS && totalHalaman > 1 && (
+            <div className={style.info}>
+              Tombol <strong>Download</strong> mengunduh RS pada halaman yang sedang tampil.
+            </div>
+          )}
         </div>
       </div>
     </div>

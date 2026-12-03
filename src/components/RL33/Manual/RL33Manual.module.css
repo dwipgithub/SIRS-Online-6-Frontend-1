@@ -86,3 +86,172 @@
   left: 0;
   z-index: 1; /* Ensures sticky column is above other content */
 }
+
+
+/* ===== Tampilan multi-RS (sama dengan RL32Manual.module.css) ===== */
+
+/* Angka rata kanan, lebar digit seragam */
+.table-container td.angka {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Kolom Nama RS (peran selain RS) */
+.table-container td.nama-rs {
+    font-weight: 600;
+    color: #14233a;
+    line-height: 1.3;
+}
+
+.table-container td.nama-rs small {
+    display: block;
+    font-weight: 500;
+    color: #4b5a6e;
+}
+
+/* Garis pemisah antar-RS */
+.table-container tr.rs-awal td {
+    border-top: 2px solid rgba(31, 95, 168, 0.35) !important;
+}
+
+.table-container tr.total-row td {
+    font-weight: 800;
+    background: rgba(164, 117, 81, 0.16) !important;
+    border-top: 2px solid rgba(164, 117, 81, 0.55) !important;
+}
+
+/* Subtotal per RS (RL 3.5: Total & Rata-rata per RS) */
+.table-container tr.subtotal-row td {
+    font-weight: 700;
+    background: rgba(31, 95, 168, 0.06) !important;
+}
+
+.table-container td.kosong {
+    padding: 24px;
+    text-align: center;
+    color: #6b7a89;
+}
+
+/* Tabel diredupkan saat halaman berikutnya dimuat */
+.memuat {
+    opacity: 0.55;
+    pointer-events: none;
+    transition: opacity 0.15s ease;
+}
+
+.info {
+    margin: 8px 0 4px;
+    font-size: 0.85rem;
+    color: #4b5a6e;
+}
+
+.pagination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.pagination-info {
+    font-size: 0.88rem;
+    color: #4b5a6e;
+}
+
+.pagination-tombol {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pagination-halaman {
+    font-size: 0.88rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+/* ===== Ringkasan RS dipilih / sudah / belum mengisi ===== */
+.stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.stat {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.5);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow: inset 0 1px 0 #fff;
+}
+
+.stat > svg {
+    align-self: center;
+}
+
+.statValue {
+    font-size: 1.15rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #14233a;
+}
+
+.statLabel {
+    font-size: 0.8rem;
+    color: #4b5a6e;
+}
+
+.statOk > svg {
+    color: #1a8a6e;
+}
+
+.statWarn > svg {
+    color: #b06a1f;
+}
+
+/* ===== Kolom 1-3 (No Pelayanan, Aksi/Nama RS, Jenis Pelayanan) menempel berjajar =====
+   Lebar ketiga kolom memakai px (lihat RL33Manual.js: LEBAR_KOLOM) agar offset
+   left sticky bisa dihitung pasti:
+     peran RS   : 70px | 150px (Aksi)    | 260px  -> left 0, 70px, 220px
+     banyak RS  : 70px | 220px (Nama RS) | 260px  -> left 0, 70px, 290px
+   Jika lebar kolom diubah, sesuaikan angka di bawah. */
+.table thead th.sticky-1,
+.table tbody td.sticky-1 {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+}
+
+.table thead th.sticky-2,
+.table tbody td.sticky-2 {
+  position: sticky;
+  left: 70px;
+  z-index: 3;
+}
+
+.table thead th.sticky-3,
+.table tbody td.sticky-3 {
+  position: sticky;
+  left: 220px;
+  z-index: 3;
+}
+
+.table.denganRS thead th.sticky-3,
+.table.denganRS tbody td.sticky-3 {
+  left: 290px;
+}
+
+.table thead th.sticky-1,
+.table thead th.sticky-2,
+.table thead th.sticky-3 {
+  z-index: 4; /* judul di atas sel isi saat keduanya menempel */
+}
+
+.table tbody td.kiri {
+  text-align: left;
+}

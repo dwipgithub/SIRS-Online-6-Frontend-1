@@ -35,7 +35,6 @@ import FormTambahRL33 from "./components/RL33/Manual/FormTambahRL33";
 import FormUbahRL33 from "./components/RL33/Manual/FormUbahRL33";
 
 // RL 3.4
-import SatuSehatRL34 from "./components/RL34/SATUSEHAT/SatuSehatRL34.js";
 import FormTambahRL34 from "./components/RL34/Manual/FormTambahRL34";
 import FormUbahRL34 from "./components/RL34/Manual/FormUbahRL34";
 import TabMenu34 from "./components/RL34/RL34.js";
@@ -285,16 +284,8 @@ function App() {
             }
           />
 
-          <Route
-            path="/satusehatrl34"
-            element={
-              <>
-                <NavigationBar />
-                <SatuSehatRL34 />
-                <GlassTheme />
-              </>
-            }
-          />
+          {/* Halaman SATUSEHAT RL 3.4 lama dipindah ke tab SATUSEHAT di halaman RL 3.4 */}
+          <Route path="/satusehatrl34" element={<Navigate to="/RL34" replace />} />
 
           <Route
             path="/rl34/tambah"

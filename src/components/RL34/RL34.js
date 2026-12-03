@@ -10,6 +10,7 @@ import { getStatusSatset } from "../../api/status_satset.js";
 import drape from "../Shared/PageDrape.module.css";
 import RL34Manual from "./Manual/RL34Manual";
 import TabSatuSehatRL34 from "./SATUSEHAT/TabSatuSehatRL34";
+import { bisaPilihBanyakRS } from "../../utils/peran";
 
 export default function TabMenu34() {
   const [activeTab, setActiveTab] = useState("tab1");
@@ -105,8 +106,10 @@ export default function TabMenu34() {
               </button>
             </li>
 
-            {/* TAB SATUSEHAT */}
-            {user.jenisUserId === 4 && statusSatset === 1 && (
+            {/* TAB SATUSEHAT: RS dengan status SATUSEHAT aktif, serta
+                Dinkes Provinsi/Kab/Kota & Kemenkes (baca saja) */}
+            {((user.jenisUserId === 4 && statusSatset === 1) ||
+              bisaPilihBanyakRS(user)) && (
               <li className="nav-item">
                 <button
                   className={`nav-link ${activeTab === "tab2" ? "active" : ""}`}
@@ -137,7 +140,7 @@ export default function TabMenu34() {
             activeTab === "tab2" ? "show active" : ""
           }`}
         >
-          <TabSatuSehatRL34 />
+          {activeTab === "tab2" && <TabSatuSehatRL34 user={user} />}
         </div>
       </div>
     </div>

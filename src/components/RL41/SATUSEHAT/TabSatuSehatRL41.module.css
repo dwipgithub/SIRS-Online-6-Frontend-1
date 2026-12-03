@@ -1,0 +1,77 @@
+/* Tab SATUSEHAT RL 4.1: bilah pencarian & penanda (data besar, pagination server) */
+.alatTabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.cari {
+  flex: 1 1 260px;
+  max-width: 360px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(13, 44, 84, 0.18);
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.saklar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 0 0;
+  font-size: 0.85rem;
+  color: #4b5a6e;
+  cursor: pointer;
+}
+
+.kode {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Keterangan singkat arti kolom, di atas tabel */
+.keterangan {
+  margin: 10px 0 6px;
+  font-size: 0.82rem;
+  color: #5b6878;
+}
+
+/* Header 3 baris (judul kelompok / golongan umur / L-P) yang tetap menempel
+   saat tabel digulir ke bawah: tiap baris diberi tinggi & posisi top tetap.
+   Dipakai juga oleh tab SATUSEHAT RL 5.1. */
+table.tabelKelompok thead tr:nth-child(1) th {
+  top: 0;
+  height: 36px;
+  box-sizing: border-box;
+}
+
+table.tabelKelompok thead tr:nth-child(2) th {
+  top: 36px;
+  height: 40px;
+  box-sizing: border-box;
+  white-space: nowrap;
+}
+
+table.tabelKelompok thead tr:nth-child(3) th {
+  top: 76px;
+}
+
+/* Judul kelompok membentang 50 kolom: rata kiri dan labelnya ikut menempel
+   di sebelah kolom No. + Kode ICD saat tabel digeser ke samping */
+table.tabelKelompok thead th.judulKelompok {
+  text-align: left;
+  white-space: nowrap;
+  color: #0d2c54;
+  background: #eef4fb;
+}
+
+.judulKelompok span {
+  position: sticky;
+  left: 286px;
+  display: inline-block;
+  padding: 0 10px;
+  font-weight: 700;
+}

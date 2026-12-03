@@ -1,0 +1,81 @@
+/* Tabel tab SATUSEHAT generik: kolom kiri menempel dengan lebar px tetap
+   (tidak bergantung jumlah kolom angka tiap RL). Gaya dasar tabel, ringkasan,
+   pagination & bilah dipakai dari RL32Manual.module.css & TabSatuSehatRL32.module.css. */
+table.tabel {
+  width: auto;
+  min-width: 100%;
+  table-layout: auto;
+}
+
+table.tabel th,
+table.tabel td {
+  white-space: nowrap;
+}
+
+table.tabel thead th {
+  white-space: normal;
+  min-width: 90px;
+}
+
+.kiri {
+  position: sticky;
+  z-index: 1;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+table.tabel thead th.kiri {
+  z-index: 4;
+  background: #fbfefe;
+}
+
+.no {
+  left: 0;
+  width: 56px;
+  min-width: 56px !important;
+}
+
+.rs {
+  left: 56px;
+  width: 220px;
+  min-width: 220px !important;
+  white-space: normal !important;
+}
+
+.jenis {
+  left: 56px;
+  width: 220px;
+  min-width: 220px !important;
+  white-space: normal !important;
+}
+
+.denganRS .jenis {
+  left: 276px;
+}
+
+/* Baris judul kelompok (konfig.kelompok); labelnya menempel di kiri saat
+   tabel digeser ke samping */
+table.tabel tr.barisKelompok td {
+  padding: 7px 10px;
+  font-weight: 700;
+  white-space: normal;
+  color: #0d2c54;
+  background: rgba(31, 95, 168, 0.12) !important;
+}
+
+.labelKelompok {
+  position: sticky;
+  left: 10px;
+  display: inline-block;
+}
+
+/* Bilah pratinjau: tombol Batal & Simpan selalu di bawah tulisan pratinjau
+   (seperti tampilan RL 3.2 SATUSEHAT) */
+.pratinjauBawah {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+/* Baris induk (konfig.barisInduk): jumlah dari rinciannya, tampil tebal */
+table.tabel tr.barisInduk td {
+  font-weight: 700;
+}

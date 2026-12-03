@@ -13,10 +13,33 @@ import PilihRumahSakit from "./PilihRumahSakit";
 import { bisaPilihBanyakRS } from "../../utils/peran";
 
 export const NAMA_BULAN = [
-  "Januari", "Februari", "Maret", "April", "Mei", "Juni",
-  "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+  "Januari",
+  "Februari",
+  "Maret",
+  "April",
+  "Mei",
+  "Juni",
+  "Juli",
+  "Agustus",
+  "September",
+  "Oktober",
+  "November",
+  "Desember",
 ];
-const SINGKAT = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const SINGKAT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+];
 
 const TAHUN_MIN = 2023; // backend: periodeTahun > 2022
 
@@ -30,7 +53,8 @@ const TAHUN_MIN = 2023; // backend: periodeTahun > 2022
  *     onApply={({ rs, semuaWilayah, bulan, tahun }) => ...}
  *   />
  *
- * Periode: satu bulan.
+ * Periode: satu bulan, atau satu tahun bila `periodeTahunan` (RL tahunan;
+ * `bulan` di onApply = null).
  * maksPilih = batas RS bila dipilih satu per satu ("pilih semua" tidak dibatasi).
  */
 const FilterRLModal = ({
@@ -44,6 +68,7 @@ const FilterRLModal = ({
   maksPilih = 100,
   bulanAwal,
   tahunAwal,
+  periodeTahunan = false,
 }) => {
   const sekarang = new Date();
   const tahunIni = sekarang.getFullYear();
@@ -61,7 +86,8 @@ const FilterRLModal = ({
 
   const banyak = bisaPilihBanyakRS(user);
   const jumlahRS = banyak ? w.rsDipilih.length : rumahSakitSendiri ? 1 : 0;
-  const bulanMasaDepan = (b) => tahun === tahunIni && b > bulanIni;
+  const bulanMasaDepan = (b) =>
+    !periodeTahunan && tahun === tahunIni && b > bulanIni;
 
   const pilihanValid = banyak
     ? jumlahRS > 0 && (w.semuaTerpilih || jumlahRS <= maksPilih)
@@ -71,7 +97,8 @@ const FilterRLModal = ({
   const gantiTahun = (delta) => {
     const t = Math.min(tahunIni, Math.max(TAHUN_MIN, tahun + delta));
     setTahun(t);
-    if (t === tahunIni && bulan > bulanIni) setBulan(bulanIni);
+    if (!periodeTahunan && t === tahunIni && bulan > bulanIni)
+      setBulan(bulanIni);
   };
 
   const terapkan = (e) => {
@@ -83,7 +110,7 @@ const FilterRLModal = ({
         : [{ id: String(rumahSakitSendiri.id), nama: rumahSakitSendiri.nama }],
       semuaWilayah: banyak && w.semuaTerpilih ? w.paramSemuaWilayah() : null,
       namaWilayah: w ? w.namaWilayah : "",
-      bulan,
+      bulan: periodeTahunan ? null : bulan,
       tahun,
     });
   };
@@ -113,7 +140,12 @@ const FilterRLModal = ({
             <h5 className={style.title}>Filter Data</h5>
             <div className={style.subtitle}>{judul}</div>
           </div>
-          <button type="button" className={style.close} onClick={onHide} aria-label="Tutup">
+          <button
+            type="button"
+            className={style.close}
+            onClick={onHide}
+            aria-label="Tutup"
+          >
             ×
           </button>
         </div>
@@ -148,7 +180,9 @@ const FilterRLModal = ({
                   {rumahSakitSendiri && (
                     <div className={style.rsCardMeta}>
                       {rumahSakitSendiri.kab_kota_nama}
-                      {rumahSakitSendiri.provinsi_nama ? `, ${rumahSakitSendiri.provinsi_nama}` : ""}
+                      {rumahSakitSendiri.provinsi_nama
+                        ? `, ${rumahSakitSendiri.provinsi_nama}`
+                        : ""}
                     </div>
                   )}
                 </div>
@@ -163,7 +197,9 @@ const FilterRLModal = ({
                 <div className={style.stepTitle}>
                   <Calendar3 size={14} /> Periode
                 </div>
-                <div className={style.stepHint}>Bulan dan tahun laporan</div>
+                <div className={style.stepHint}>
+                  {periodeTahunan ? "Tahun laporan" : "Bulan dan tahun laporan"}
+                </div>
               </div>
             </div>
 
@@ -187,27 +223,32 @@ const FilterRLModal = ({
               </button>
             </div>
 
-            <div className={style.months} role="radiogroup" aria-label="Bulan">
-              {SINGKAT.map((nama, i) => {
-                const b = i + 1;
-                const dis = bulanMasaDepan(b);
-                return (
-                  <button
-                    type="button"
-                    key={b}
-                    role="radio"
-                    aria-checked={bulan === b}
-                    title={NAMA_BULAN[i]}
-                    className={`${style.month} ${bulan === b ? style.on : ""}`}
-                    disabled={dis}
-                    onClick={() => setBulan(b)}
-                  >
-                    {nama}
-                  </button>
-                );
-              })}
-            </div>
-
+            {!periodeTahunan && (
+              <div
+                className={style.months}
+                role="radiogroup"
+                aria-label="Bulan"
+              >
+                {SINGKAT.map((nama, i) => {
+                  const b = i + 1;
+                  const dis = bulanMasaDepan(b);
+                  return (
+                    <button
+                      type="button"
+                      key={b}
+                      role="radio"
+                      aria-checked={bulan === b}
+                      title={NAMA_BULAN[i]}
+                      className={`${style.month} ${bulan === b ? style.on : ""}`}
+                      disabled={dis}
+                      onClick={() => setBulan(b)}
+                    >
+                      {nama}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </section>
         </div>
 
@@ -219,19 +260,25 @@ const FilterRLModal = ({
                   ? `Semua RS (${jumlahRS})`
                   : `${jumlahRS} RS`
                 : rumahSakitSendiri
-                ? rumahSakitSendiri.nama
-                : "-"}
+                  ? rumahSakitSendiri.nama
+                  : "-"}
             </span>
             <span className={style.dot}>•</span>
             <span>
-              {NAMA_BULAN[bulan - 1]} {tahun}
+              {periodeTahunan
+                ? `Tahun ${tahun}`
+                : `${NAMA_BULAN[bulan - 1]} ${tahun}`}
             </span>
           </div>
           <div className={style.actions}>
             <button type="button" className={style.btnGhost} onClick={reset}>
               <ArrowCounterclockwise size={14} /> Reset
             </button>
-            <button type="submit" className={style.btnPrimary} disabled={!bisaTerapkan}>
+            <button
+              type="submit"
+              className={style.btnPrimary}
+              disabled={!bisaTerapkan}
+            >
               Terapkan
             </button>
           </div>
