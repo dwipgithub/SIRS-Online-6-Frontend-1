@@ -18,6 +18,7 @@ import {
 import SirsLogo from "../Images/SirsLogo";
 import { useCSRFTokenContext } from "../Context/CSRFTokenContext";
 import { namaPeran, isRS } from "../../utils/peran";
+import { URL_SSO } from "../../utils/konfigurasi";
 import "./NavigationBar.css";
 
 // Struktur menu sidebar
@@ -233,7 +234,7 @@ const NavigationBar = () => {
       // Tetap bersihkan sisi browser & keluar walaupun request logout gagal
       localStorage.removeItem("id");
       hapusCookieBrowser();
-      window.location.replace(process.env.REACT_APP_BASE_SSO);
+      window.location.replace(URL_SSO);
     }
   };
 

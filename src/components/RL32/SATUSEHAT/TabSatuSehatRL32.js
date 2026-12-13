@@ -18,6 +18,7 @@ import {
 } from "react-bootstrap-icons";
 import tabel from "../Manual/RL32Manual.module.css";
 import style from "./TabSatuSehatRL32.module.css";
+import gaya from "../../Shared/SatuSehat/TabSatuSehatRL.module.css";
 import { useCSRFTokenContext } from "../../Context/CSRFTokenContext";
 import { bisaPilihBanyakRS } from "../../../utils/peran";
 import FilterRLModal from "../../Shared/FilterRLModal";
@@ -91,6 +92,7 @@ const TampilanRS = ({ user }) => {
   const { CSRFToken } = useCSRFTokenContext();
   const [show, setShow] = useState(false); // modal filter
   const [rumahSakit, setRumahSakit] = useState(null); // profil RS sendiri (kartu di modal)
+  const [orgId, setOrgId] = useState(""); // Organization ID SATUSEHAT RS (untuk dicek di Postman)
   const [periodeAktif, setPeriodeAktif] = useState(null); // { bulan, tahun } yang sedang ditampilkan
   const [tersimpan, setTersimpan] = useState(null); // { rows, disimpan }
   const [pratinjau, setPratinjau] = useState(null); // { rows, diambil, segel, ... }
@@ -160,6 +162,7 @@ const TampilanRS = ({ user }) => {
         rows: r.data.data.rows || [],
         disimpan: r.data.data.disimpan,
       });
+      setOrgId(r.data.data.organization_id || "");
       setPratinjau(null);
       setPeriodeAktif({ bulan, tahun });
     } catch (error) {
@@ -188,6 +191,7 @@ const TampilanRS = ({ user }) => {
       });
       const d = r.data.data;
       setPratinjau(d);
+      if (d.organization_id) setOrgId(d.organization_id);
       if (d.tersimpan) setTersimpan(d.tersimpan);
     } catch (error) {
       if (axios.isCancel(error)) return;
@@ -344,6 +348,7 @@ const TampilanRS = ({ user }) => {
                 label: "Rumah Sakit",
                 value: rumahSakit ? rumahSakit.nama : "-",
               },
+              { label: "Organization ID", value: orgId || "-" },
               { label: "Periode", value: labelPeriode },
             ]}
           />
@@ -378,7 +383,7 @@ const TampilanRS = ({ user }) => {
       )}
 
       {modePratinjau && (
-        <div className={style.pratinjau}>
+        <div className={`${style.pratinjau} ${gaya.pratinjauBawah}`}>
           <div className={style.pratinjauTeks}>
             <ExclamationTriangle size={16} />
             <div>
