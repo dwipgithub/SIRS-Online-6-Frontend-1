@@ -1,0 +1,30 @@
+# Aturan reverse proxy (dibaca Traefik) untuk frontend, padanan nginx:
+#   location /v3 { ... }   dan   location = / { return 302 /v3/; }
+#
+# /apisirs6v2 diatur di Ingress backend (repo S-6.3-Backend, k8s/ingress.yaml).
+# Tanpa "host", aturan berlaku untuk alamat apa pun (localhost, IP, domain).
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sirs-frontend
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          # Aplikasi React
+          - path: /v3
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+          # Alamat utama "/" -> nginx frontend mengalihkan ke /v3/
+          - path: /
+            pathType: Exact
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

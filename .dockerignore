@@ -1,0 +1,11 @@
+node_modules
+build
+.git
+.github
+k8s
+# Semua file .env: alamat diatur saat deploy lewat config.js, bukan saat build
+.env
+.env.*
+example.env
+Dockerfile
+.dockerignore

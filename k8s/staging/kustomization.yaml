@@ -1,0 +1,22 @@
+# Frontend SIRS untuk: server staging
+#
+# Deploy (dari folder S-6.3-Frontend):
+#   kubectl apply -k k8s/staging
+#
+# Yang diatur di folder ini:
+#   - config.js : alamat backend, SSO, dan frontend lingkungan ini
+#   - newTag    : versi image frontend yang dipakai
+# Namespace "sirs" harus sudah ada (dibuat oleh deploy backend, atau
+#   kubectl create namespace sirs).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: sirs
+resources:
+  - ../dasar
+images:
+  - name: dwipdocker/sirs-online-6-frontend-1
+    newTag: "1.0"
+configMapGenerator:
+  - name: frontend-config
+    files:
+      - config.js

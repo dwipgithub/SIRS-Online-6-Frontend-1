@@ -1,0 +1,82 @@
+# Frontend SIRS 6.3 di Kubernetes: bagian yang SAMA untuk semua lingkungan.
+#
+# Jangan di-apply langsung. Pilih lingkungan (dari folder S-6.3-Frontend):
+#   kubectl apply -k k8s/lokal
+#   kubectl apply -k k8s/staging
+#   kubectl apply -k k8s/production
+# Alamat per lingkungan ada di k8s/<lingkungan>/config.js,
+# versi image ada di k8s/<lingkungan>/kustomization.yaml (newTag).
+
+# 1) Deployment: nginx yang menyajikan file React di /v3
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    app: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: frontend
+  template:
+    metadata:
+      labels:
+        app: frontend
+    spec:
+      # Login ke Docker Hub untuk pull image (token Read-only server);
+      # secret "dockerhub" yang sama dengan backend (namespace sirs).
+      imagePullSecrets:
+        - name: dockerhub
+      containers:
+        - name: frontend
+          # Tag diatur di k8s/<lingkungan>/kustomization.yaml (images.newTag)
+          image: dwipdocker/sirs-online-6-frontend-1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          # config.js lingkungan ini menimpa /v3/config.js bawaan image
+          volumeMounts:
+            - name: config
+              mountPath: /usr/share/nginx/html/v3/config.js
+              subPath: config.js
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /v3/
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /v3/
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: config
+          configMap:
+            # Dibuat dari k8s/<lingkungan>/config.js (configMapGenerator).
+            # Namanya diberi akhiran acak oleh Kustomize, sehingga mengubah
+            # config.js lalu apply otomatis me-restart pod.
+            name: frontend-config
+---
+# 2) Service: alamat tetap "frontend:80" di dalam cluster
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+spec:
+  selector:
+    app: frontend
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
