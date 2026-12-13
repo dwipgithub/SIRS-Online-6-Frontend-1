@@ -1,7 +1,7 @@
-# Frontend SIRS untuk: server staging
+# Frontend SIRS untuk: server development sirs-fe-dev (192.168.49.39)
 #
 # Deploy (dari folder S-6.3-Frontend):
-#   kubectl apply -k k8s/staging
+#   kubectl apply -k k8s/development
 #
 # Yang diatur di folder ini:
 #   - config.js : alamat backend, SSO, dan frontend lingkungan ini

@@ -1,5 +1,5 @@
 # Bagian yang sama untuk semua lingkungan. Dipakai oleh
-# k8s/lokal, k8s/staging, dan k8s/production (jangan di-apply langsung).
+# k8s/lokal, k8s/development, dan k8s/production (jangan di-apply langsung).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
