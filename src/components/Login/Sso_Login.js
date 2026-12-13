@@ -6,16 +6,15 @@ import "react-toastify/dist/ReactToastify.css";
 import { useCSRFTokenContext } from "../Context/CSRFTokenContext";
 import SirsLogo from "../Images/SirsLogo";
 import "./SsoLogin.css";
+import { alamatLoginSSO } from "../../utils/alamatAplikasi";
+import { URL_SSO } from "../../utils/konfigurasi";
 
 // Alur halaman login (route "/"):
 // 1. Ada ?token=... dari SSO  -> tukar ke /apisirs6v2/login -> beranda
 // 2. Tidak ada token          -> cek sesi /apisirs6v2/token
 //      - sesi aktif           -> beranda
 //      - tidak ada sesi       -> arahkan ke SSO Kemenkes
-const SSO_URL =
-  process.env.REACT_APP_BASE_SSO +
-  "?continued=" +
-  process.env.REACT_APP_BASE_APP;
+const SSO_URL = alamatLoginSSO();
 
 // Jeda sebelum pindah halaman, agar animasi selesai & pesan terbaca
 const REDIRECT_DELAY = 1300;
@@ -80,9 +79,9 @@ const SSO_Login = () => {
   };
 
   const keSSO = (url = SSO_URL, delay = REDIRECT_DELAY) => {
-    if (!process.env.REACT_APP_BASE_SSO) {
+    if (!URL_SSO) {
       setStatus("error");
-      setErrorText("Alamat SSO belum diatur (REACT_APP_BASE_SSO).");
+      setErrorText("Alamat SSO belum diatur (URL_SSO di config.js).");
       return;
     }
     setStatus("redirect");
@@ -110,14 +109,34 @@ const SSO_Login = () => {
       window.history.replaceState({}, "", window.location.href.split("?")[0]);
       keBeranda();
     } catch (error) {
-      if (error.response && error.response.status === 404) {
+      const kode = error.response && error.response.status;
+      const pesanServer =
+        error.response && error.response.data && error.response.data.message;
+      if (kode === 404) {
         const pesan = "Akun anda tidak aktif, silakan menghubungi Admin";
         toast(pesan, { position: toast.POSITION.TOP_RIGHT });
         setStatus("error");
         setErrorText(pesan);
+      } else if (!kode || kode === 502 || kode === 503 || kode === 504) {
+        // Server SSO/backend tidak merespons atau tidak dapat dihubungi:
+        // jangan langsung kembali ke SSO (bisa berulang terus); tampilkan
+        // pesan dan tombol "Masuk ulang via SSO Kemenkes".
+        const pesan =
+          typeof pesanServer === "string" && pesanServer
+            ? pesanServer
+            : "Server sedang tidak merespons. Silakan coba beberapa saat lagi.";
+        toast(pesan, { position: toast.POSITION.TOP_RIGHT });
+        setStatus("error");
+        setErrorText(pesan);
       } else {
-        toast(error.message, { position: toast.POSITION.TOP_RIGHT });
-        keSSO(process.env.REACT_APP_BASE_SSO, 2000);
+        // Token SSO tidak valid/kedaluwarsa (401): minta token baru ke SSO
+        toast(
+          typeof pesanServer === "string" && pesanServer
+            ? pesanServer
+            : error.message,
+          { position: toast.POSITION.TOP_RIGHT }
+        );
+        keSSO(URL_SSO, 2000);
       }
     }
   };

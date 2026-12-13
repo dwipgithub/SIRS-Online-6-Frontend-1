@@ -7,6 +7,7 @@ import { ToastContainer, toast } from "react-toastify";
 import "react-toastify/dist/ReactToastify.css";
 import sirsImage from "../Images/sirsImage4.jpeg";
 import { useCSRFTokenContext } from "../Context/CSRFTokenContext";
+import { alamatLoginSSO } from "../../utils/alamatAplikasi";
 
 const Login = () => {
   const [email, setEmail] = useState("");
@@ -53,11 +54,7 @@ const Login = () => {
   };
 
   const loginSSO = () => {
-    window.location.replace(
-      process.env.REACT_APP_BASE_SSO +
-        "?continued=" +
-        process.env.REACT_APP_BASE_APP,
-    );
+    window.location.replace(alamatLoginSSO());
   };
 
   return (
