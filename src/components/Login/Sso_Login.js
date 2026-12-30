@@ -81,7 +81,7 @@ const SSO_Login = () => {
   const keSSO = (url = SSO_URL, delay = REDIRECT_DELAY) => {
     if (!URL_SSO) {
       setStatus("error");
-      setErrorText("Alamat SSO belum diatur (URL_SSO di config.js).");
+      setErrorText("Alamat SSO belum diatur (REACT_APP_URL_SSO saat build).");
       return;
     }
     setStatus("redirect");

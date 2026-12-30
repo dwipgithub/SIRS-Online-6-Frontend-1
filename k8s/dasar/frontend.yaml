@@ -4,8 +4,8 @@
 #   kubectl apply -k k8s/lokal
 #   kubectl apply -k k8s/development
 #   kubectl apply -k k8s/production
-# Alamat per lingkungan ada di k8s/<lingkungan>/config.js,
-# versi image ada di k8s/<lingkungan>/kustomization.yaml (newTag).
+# Alamat per lingkungan ditanam saat image dibangun; tag image dipilih di
+# k8s/<lingkungan>/kustomization.yaml (newTag).
 
 # 1) Deployment: nginx yang menyajikan file React di /v3
 apiVersion: apps/v1
@@ -36,12 +36,6 @@ spec:
           ports:
             - name: http
               containerPort: 80
-          # config.js lingkungan ini menimpa /v3/config.js bawaan image
-          volumeMounts:
-            - name: config
-              mountPath: /usr/share/nginx/html/v3/config.js
-              subPath: config.js
-              readOnly: true
           readinessProbe:
             httpGet:
               path: /v3/
@@ -60,13 +54,6 @@ spec:
               memory: 32Mi
             limits:
               memory: 128Mi
-      volumes:
-        - name: config
-          configMap:
-            # Dibuat dari k8s/<lingkungan>/config.js (configMapGenerator).
-            # Namanya diberi akhiran acak oleh Kustomize, sehingga mengubah
-            # config.js lalu apply otomatis me-restart pod.
-            name: frontend-config
 ---
 # 2) Service: alamat tetap "frontend:80" di dalam cluster
 apiVersion: v1

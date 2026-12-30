@@ -3,9 +3,8 @@
 # Deploy (dari folder S-6.3-Frontend):
 #   kubectl apply -k k8s/lokal
 #
-# Yang diatur di folder ini:
-#   - config.js : alamat backend, SSO, dan frontend lingkungan ini
-#   - newTag    : versi image frontend yang dipakai
+# URL untuk lingkungan ini ditanam ke image saat build CI.
+# newTag memilih image yang sudah dibangun khusus untuk lingkungan lokal.
 # Namespace "sirs" harus sudah ada (dibuat oleh deploy backend, atau
 #   kubectl create namespace sirs).
 apiVersion: kustomize.config.k8s.io/v1beta1
@@ -15,8 +14,4 @@ resources:
   - ../dasar
 images:
   - name: dwipdocker/sirs-online-6-frontend-1
-    newTag: "1.0"
-configMapGenerator:
-  - name: frontend-config
-    files:
-      - config.js
+    newTag: "1.0.2-lokal"

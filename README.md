@@ -4,6 +4,31 @@ This project was bootstrapped with [Create React App](https://github.com/faceboo
 
 ## Available Scripts
 
+### Build dan konfigurasi per lingkungan
+
+URL backend, SSO, dan frontend ditanam ke bundle saat build. Tidak ada
+`/v3/config.js`; perubahan URL membutuhkan image baru. Untuk build lokal,
+atur `REACT_APP_URL_BACKEND`, `REACT_APP_URL_SSO`, dan
+`REACT_APP_URL_FRONTEND` di `.env`.
+
+Saat ini workflow GitHub Actions hanya membangun image `development`. Buat
+GitHub Environment bernama `development`, lalu atur Variables berikut di
+environment tersebut:
+
+| Name | Value |
+| --- | --- |
+| `REACT_APP_URL_BACKEND` | `/` |
+| `REACT_APP_URL_SSO` | `https://akun-yankes.kemkes.go.id/` |
+
+`REACT_APP_URL_FRONTEND` tidak wajib; jika tidak diatur, alamat kembali SSO
+mengikuti host yang dibuka di browser. URL tersebut adalah konfigurasi publik,
+bukan secret.
+
+Saat push tag versi seperti `v1.0.2`, workflow menerbitkan image
+`dwipdocker/sirs-online-6-frontend-1:1.0.2-development`. Samakan `newTag` di
+`k8s/development/kustomization.yaml` dengan tag tersebut, lalu jalankan
+`kubectl apply -k k8s/development`.
+
 In the project directory, you can run:
 
 ### `npm start`

@@ -3,7 +3,7 @@ build
 .git
 .github
 k8s
-# Semua file .env: alamat diatur saat deploy lewat config.js, bukan saat build
+# File .env lokal tidak ikut image; alamat build diberikan melalui build args.
 .env
 .env.*
 example.env
