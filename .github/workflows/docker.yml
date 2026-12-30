@@ -3,8 +3,9 @@
 #
 # Pemicu:
 #   git push biasa              -> TIDAK ada build
-#   git tag v1.0.2
-#   git push origin v1.0.2      -> image :1.0.2-development
+#   git tag v1.0.3
+#   git push origin v1.0.3      -> image :1.0.3-development dan
+#                                  :development-latest
 #
 # Set variabel REACT_APP_URL_BACKEND, REACT_APP_URL_SSO, dan
 # REACT_APP_URL_FRONTEND di GitHub Environment "development".
@@ -68,7 +69,9 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ env.IMAGE }}:${{ steps.version.outputs.value }}-${{ matrix.environment }}
+          tags: |
+            ${{ env.IMAGE }}:${{ steps.version.outputs.value }}-${{ matrix.environment }}
+            ${{ env.IMAGE }}:${{ matrix.environment }}-latest
           build-args: |
             REACT_APP_URL_BACKEND=${{ vars.REACT_APP_URL_BACKEND }}
             REACT_APP_URL_SSO=${{ vars.REACT_APP_URL_SSO }}
@@ -78,9 +81,11 @@ jobs:
 
       - name: Ringkasan
         env:
-          TAG: ${{ steps.version.outputs.value }}-${{ matrix.environment }}
+          VERSION_TAG: ${{ steps.version.outputs.value }}-${{ matrix.environment }}
+          LATEST_TAG: ${{ matrix.environment }}-latest
         run: |
           {
             echo "### Image berhasil di-push (linux/amd64 + linux/arm64)"
-            echo "\`${IMAGE}:${TAG}\`"
+            echo "\`${IMAGE}:${VERSION_TAG}\`"
+            echo "\`${IMAGE}:${LATEST_TAG}\`"
           } >> "$GITHUB_STEP_SUMMARY"

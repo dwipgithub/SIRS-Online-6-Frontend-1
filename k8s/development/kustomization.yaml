@@ -14,4 +14,4 @@ resources:
   - ../dasar
 images:
   - name: dwipdocker/sirs-online-6-frontend-1
-    newTag: "1.0.2-development"
+    newTag: "1.0.3-development"

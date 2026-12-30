@@ -24,10 +24,11 @@ environment tersebut:
 mengikuti host yang dibuka di browser. URL tersebut adalah konfigurasi publik,
 bukan secret.
 
-Saat push tag versi seperti `v1.0.2`, workflow menerbitkan image
-`dwipdocker/sirs-online-6-frontend-1:1.0.2-development`. Samakan `newTag` di
-`k8s/development/kustomization.yaml` dengan tag tersebut, lalu jalankan
-`kubectl apply -k k8s/development`.
+Saat push tag versi seperti `v1.0.3`, workflow menerbitkan image versi
+`dwipdocker/sirs-online-6-frontend-1:1.0.3-development` dan alias bergerak
+`:development-latest`. Pertahankan `newTag` di
+`k8s/development/kustomization.yaml` pada tag versi untuk deployment yang
+reproducible, lalu jalankan `kubectl apply -k k8s/development`.
 
 In the project directory, you can run:
 
